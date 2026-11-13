@@ -1,0 +1,8 @@
+MQ verifier benchmark
+=====================
+End-to-end: SHAKE-256 system derivation + evaluation + SHA3-256 target check
+Python 3.13, single-threaded, x86-64 Windows
+
+n=20 (averaged over 500 valid-share verifications): 195.49 us each
+n=32 (single measurement): 97.40 us
+Throughput at n=20: ~5115 verifications/s
