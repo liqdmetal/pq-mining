@@ -150,6 +150,30 @@ def syndrome_mask(params: PoWParams) -> int:
 _mask = syndrome_mask
 
 
+def _params_are_canonical(params: PoWParams) -> bool:
+    """Re-check the frozen parameter envelope at the consensus boundary.
+
+    ``PoWParams.__post_init__`` validates, but ``frozen`` only blocks the
+    normal attribute path: a caller can still install a float or an
+    out-of-domain ``n_columns`` with ``object.__setattr__``. Verification must
+    then fail closed with a verdict instead of hashing a float-derived
+    instance, so the same envelope is re-asserted from the values themselves.
+    """
+    values = (
+        params.n_columns, params.syndrome_bits, params.w_max,
+        params.matched_bits,
+    )
+    if any(type(value) is not int for value in values):
+        return False
+    if not (1 < params.n_columns <= 2**32):
+        return False
+    if not (0 < params.matched_bits <= params.syndrome_bits <= 64 * 64):
+        return False
+    if not (0 < params.w_max < params.n_columns):
+        return False
+    return True
+
+
 def verify_share(share: Share, params: PoWParams) -> Verdict:
     """Mathematical rules (1)-(4); support order is irrelevant.
 
@@ -160,6 +184,13 @@ def verify_share(share: Share, params: PoWParams) -> Verdict:
     # network payload has its own byte limit, but this function is also used as
     # a consensus boundary and must not allocate in proportion to an attacker-
     # supplied support far beyond w_max.
+    # (0) Re-assert the parameter envelope before any support check consumes
+    # it. ``frozen`` blocks assignment but not object.__setattr__, so a caller
+    # can install a float, a bool or an out-of-domain n_columns. A consensus
+    # boundary must answer with a verdict, never derive from such an instance.
+    if not _params_are_canonical(params):
+        return Verdict(False, "malformed parameters", 0, 0)
+
     raw_support = getattr(share, "support", None)
     if not isinstance(raw_support, (tuple, list)):
         return Verdict(False, "support is not an iterable sequence", 0, 0)
@@ -181,8 +212,11 @@ def verify_share(share: Share, params: PoWParams) -> Verdict:
 
     # (1) Support values must be plain integer column indices. Rejecting
     # malformed values here keeps the consensus verifier fail-closed instead
-    # of leaking TypeError from comparisons or hashing.
-    if any(isinstance(j, bool) or not isinstance(j, int) for j in support):
+    # of leaking TypeError from comparisons or hashing. ``type(...) is int``,
+    # not isinstance: an int subclass may override to_bytes and hash a column
+    # other than the value that was range-checked, and the strict derivation
+    # helper rejects subclasses anyway.
+    if any(type(j) is not int for j in support):
         return Verdict(False, "column index is not an integer", len(support), 0)
 
     # (2) distinct, in range. Duplicates are the F_2 cancellation attack.
@@ -202,15 +236,19 @@ def verify_share(share: Share, params: PoWParams) -> Verdict:
     # (4) Syndrome relation on the matched bits. H and s come from the
     # header/nonce instance, never from the submitted share.
     try:
-        columns = derive_selected_columns(share.header, params, support, share.nonce)
-        target = derive_target(share.header, params, share.nonce)
+        # Read header and nonce once so the target, every column and the mask
+        # all bind to the same instance even for a share-like object with live
+        # attributes that change between reads.
+        header, nonce = share.header, share.nonce
+        columns = derive_selected_columns(header, params, support, nonce)
+        target = derive_target(header, params, nonce)
+        mask = _mask(params)
     except (TypeError, ValueError, OverflowError, AttributeError):
         return Verdict(False, "malformed header or nonce", len(support), 0)
 
     acc = 0
     for column in columns:
         acc ^= column
-    mask = _mask(params)
     matched = (acc & mask) == (target & mask)
     matched_count = params.matched_bits if matched else 0
     if not matched:
