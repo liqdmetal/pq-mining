@@ -4,19 +4,23 @@
  * Reference: Bouillaguet et al., "Fast Exhaustive Search for Polynomial
  * Systems in F2", CHES 2010.
  *
- * This is a straightforward exhaustive-search implementation (evaluation
- * per candidate). It's correct and fast enough for CPU benchmarks up to
- * n=40 (~2^40 candidates).
+ * This file contains two FES implementations:
+ *   --naive: straightforward per-candidate evaluation (correct, reference)
+ *   default: derivative-table Gray-code FES (Bouillaguet et al. CHES 2010 §3/§4)
+ *     Each step flips one bit and updates the value via the first derivative,
+ *     then updates all first derivatives via the (constant) second derivatives.
+ *     For n ≤ 64, all n equations are packed into one uint64_t.
  *
  * Build:
  *   gcc -O3 -march=native -o mq_fes cuda/mq_fes.c
  *   MSVC: call vcvars64.bat && cl /O2 /arch:AVX2 cuda/mq_fes.c /Femq_fes.exe
  *
  * Usage:
- *   mq_fes --self-test                  FES vs brute-force for n<=18
- *   mq_fes --bench N                    benchmark single n
+ *   mq_fes --self-test                  derivative FES vs naive for n<=18
+ *   mq_fes --bench N                    benchmark single n (derivative FES)
+ *   mq_fes --bench N --naive            benchmark single n (naive FES)
  *   mq_fes --bench-all                  benchmark n=20..40 step 4
- *   mq_fes --equivalence N NUM          C FES vs brute-force (NUM systems at n=N)
+ *   mq_fes --equivalence N NUM          deriv FES vs naive (NUM systems at n=N)
  *   mq_fes --solutions N HEADER NONCE   count solutions for header+nonce at n=N
  */
 
@@ -271,7 +275,7 @@ static void derive_mq_system(const uint8_t *header, size_t header_len,
     free(prefix);
 }
 
-/* ---- Evaluation (exhaustive) ---- */
+/* ---- Evaluation (naive, per-candidate) ---- */
 
 static inline uint64_t eval_system(const mq_system_t *sys, uint64_t x) {
     int n = sys->n;
@@ -294,7 +298,7 @@ static inline uint64_t eval_system(const mq_system_t *sys, uint64_t x) {
     return result;
 }
 
-static uint64_t fes_count(const mq_system_t *sys) {
+static uint64_t fes_count_naive(const mq_system_t *sys) {
     int n = sys->n;
     if (n > 64) return 0;
     uint64_t count = 0;
@@ -305,7 +309,146 @@ static uint64_t fes_count(const mq_system_t *sys) {
     return count;
 }
 
-/* ---- Self-test: FES count matches brute force for small n ---- */
+/* ---- Derivative-table Gray-code FES (Bouillaguet et al. CHES 2010 §3/§4) ----
+ *
+ * For a quadratic system f: GF(2)^n -> GF(2)^m (here m=n), the first
+ * derivative in direction e_k is:
+ *   D_k f(x) = f(x + e_k) + f(x) = linear_part_k + sum_{j != k} b_{kj} x_j
+ * where b_{kj} is the vector of x_k * x_j coefficients across all equations.
+ *
+ * The second derivative D_i D_j f is constant (just the quadratic coeff b_{ij}).
+ *
+ * Gray-code enumeration flips one bit at a time. When we flip bit k:
+ *   f(x_new) = f(x_old) XOR D_k f(x_old)
+ *   D_i f(x_new) = D_i f(x_old) XOR b_{ik}   for all i != k
+ *
+ * All n equation values and all n first derivatives are packed into uint64_t
+ * words (one bit per equation), so each operation is a single 64-bit XOR.
+ *
+ * Complexity per candidate: ~n XORs + 1 zero-test.
+ */
+
+typedef struct {
+    int n;
+    uint64_t initial_value;     /* f(0) = constant vector */
+    uint64_t *first_deriv;      /* [n] D_k f(0) = linear part of eq k */
+    uint64_t **second_deriv;    /* [n][n] second_deriv[i][j] = b_{ij} vector
+                                   (symmetric; second_deriv[i][i] = 0) */
+} fes_deriv_t;
+
+static void fes_deriv_init(fes_deriv_t *fes, const mq_system_t *sys) {
+    int n = sys->n;
+    fes->n = n;
+
+    /* initial_value: f(0) = constant terms */
+    uint64_t iv = 0;
+    for (int k = 0; k < n; k++) {
+        if (sys->constant[k]) iv |= (1ULL << k);
+    }
+    fes->initial_value = iv;
+
+    /* first_deriv: D_k f(0) = linear coefficient of x_k across all equations
+     * D_k f(x) at x=0 is just the linear term for x_k (the quadratic part
+     * vanishes since x_j = 0 for all j). */
+    fes->first_deriv = (uint64_t *)calloc(n, sizeof(uint64_t));
+    for (int k = 0; k < n; k++) {
+        /* sys->linear[k] is a bitmask; bit i set means x_i has linear coeff 1 in poly k
+         * We need: for each polynomial p_j, does x_k appear linearly in p_j?
+         * That's bit k of sys->linear[j]. */
+        uint64_t d = 0;
+        for (int j = 0; j < n; j++) {
+            if (sys->linear[j] & (1ULL << k)) d |= (1ULL << j);
+        }
+        fes->first_deriv[k] = d;
+    }
+
+    /* second_deriv: b_{ik} = coeff of x_i * x_k across all equations
+     * This is symmetric: b_{ik} = b_{ki}. b_{ii} = 0. */
+    fes->second_deriv = (uint64_t **)malloc(n * sizeof(uint64_t *));
+    for (int i = 0; i < n; i++) {
+        fes->second_deriv[i] = (uint64_t *)calloc(n, sizeof(uint64_t));
+    }
+    for (int i = 0; i < n; i++) {
+        for (int k = i + 1; k < n; k++) {
+            /* For each polynomial j, does x_i * x_k appear in p_j?
+             * That's: is bit k set in quad_row[j][i]? */
+            uint64_t b = 0;
+            for (int j = 0; j < n; j++) {
+                if (sys->quad_row[j][i] & (1ULL << k)) b |= (1ULL << j);
+            }
+            fes->second_deriv[i][k] = b;
+            fes->second_deriv[k][i] = b;
+        }
+    }
+}
+
+static void fes_deriv_free(fes_deriv_t *fes) {
+    for (int i = 0; i < fes->n; i++) free(fes->second_deriv[i]);
+    free(fes->second_deriv);
+    free(fes->first_deriv);
+}
+
+/* Count solutions using derivative-table Gray-code FES. */
+static uint64_t fes_deriv_count(const fes_deriv_t *fes) {
+    int n = fes->n;
+    if (n > 64 || n <= 0) return 0;
+
+    uint64_t count = 0;
+    uint64_t total = (n == 64) ? (uint64_t)-1 : (1ULL << n);
+
+    /* Current value: f(x) packed into one uint64_t (bit j = value of poly j) */
+    uint64_t val = fes->initial_value;
+
+    /* First derivatives at current x: D_k f(x) packed into uint64_t */
+    uint64_t * restrict D = (uint64_t *)malloc(n * sizeof(uint64_t));
+    for (int k = 0; k < n; k++) D[k] = fes->first_deriv[k];
+
+    /* Second derivatives: constant (precomputed) */
+    const uint64_t * const *B = (const uint64_t * const *)fes->second_deriv;
+
+    /* Check x=0 */
+    if (val == 0) count++;
+
+    /* Binary-reflected Gray code: step i flips bit position = trailing_zeros(i+1) */
+    /* We unroll the inner loop for small n by hand-crafting the update. */
+    for (uint64_t step = 1; step < total; step++) {
+        /* Bit to flip: number of trailing zeros in step (since step goes 1..total-1
+         * and Gray code step i flips bit trailing_zeros(i)). */
+        unsigned int k;
+#ifdef _MSC_VER
+        _BitScanForward64(&k, step);
+#else
+        k = __builtin_ctzll(step);
+#endif
+
+        /* Update current value: f(x_new) = f(x_old) XOR D_k */
+        val ^= D[k];
+
+        /* Update all first derivatives: D_i ^= B[i][k] for all i != k */
+        /* For performance, we do a tight loop. The compiler should unroll this
+         * for small n. */
+        for (int i = 0; i < n; i++) {
+            D[i] ^= B[i][k];
+        }
+
+        /* Zero test: is the value all zeros? */
+        if (val == 0) count++;
+    }
+
+    free(D);
+    return count;
+}
+
+/* Default FES count: uses derivative-table version */
+static uint64_t fes_count(const mq_system_t *sys) {
+    fes_deriv_t fes;
+    fes_deriv_init(&fes, sys);
+    uint64_t count = fes_deriv_count(&fes);
+    fes_deriv_free(&fes);
+    return count;
+}
+
+/* ---- Self-test: derivative FES count matches naive for small n ---- */
 
 static int self_test(void) {
     int failures = 0;
@@ -321,19 +464,14 @@ static int self_test(void) {
             mq_system_t sys;
             derive_mq_system(header, hlen, nonce, n, &sys);
 
-            uint64_t count = fes_count(&sys);
+            uint64_t count_naive = fes_count_naive(&sys);
+            uint64_t count_deriv = fes_count(&sys);
 
-            /* Brute force verification — same function, just sanity check
-             * that our evaluation is self-consistent (it is, since fes_count
-             * uses eval_system directly). The real cross-check is against
-             * the Python reference. */
-            /* (Self-consistency is trivial here; we verify against Python
-             *  with --equivalence mode.) */
-
-            if (count > (1ULL << n)) {
-                fprintf(stderr, "FAIL: n=%d nonce=%llu count=%llu > 2^%d\n",
+            if (count_naive != count_deriv) {
+                fprintf(stderr, "FAIL: n=%d nonce=%llu naive=%llu deriv=%llu\n",
                         n, (unsigned long long)nonce,
-                        (unsigned long long)count, n);
+                        (unsigned long long)count_naive,
+                        (unsigned long long)count_deriv);
                 failures++;
             }
 
@@ -343,7 +481,7 @@ static int self_test(void) {
     }
 
     if (failures == 0) {
-        printf("FES self-test PASSED (%d cases, self-consistent)\n", total_cases);
+        printf("FES self-test PASSED (%d cases, deriv == naive)\n", total_cases);
     }
     return failures;
 }
@@ -365,7 +503,7 @@ static double get_time_sec(void) {
 }
 #endif
 
-static void benchmark(int n) {
+static void benchmark(int n, int use_naive) {
     uint8_t header[] = "chitin-mq bench";
     size_t hlen = sizeof(header) - 1;
     uint64_t nonce = 42;
@@ -374,22 +512,27 @@ static void benchmark(int n) {
     derive_mq_system(header, hlen, nonce, n, &sys);
 
     double t0 = get_time_sec();
-    uint64_t count = fes_count(&sys);
+    uint64_t count;
+    if (use_naive) {
+        count = fes_count_naive(&sys);
+    } else {
+        count = fes_count(&sys);
+    }
     double t1 = get_time_sec();
     double elapsed = t1 - t0;
 
     uint64_t total = (n == 64) ? (uint64_t)-1 : (1ULL << n);
     double rate = (double)total / elapsed;
-    printf("n=%d  solutions=%llu  time=%.4f s  rate=%.2e candidates/s\n",
-           n, (unsigned long long)count, elapsed, rate);
+    printf("n=%d  solutions=%llu  time=%.4f s  rate=%.2e candidates/s  (%s)\n",
+           n, (unsigned long long)count, elapsed, rate,
+           use_naive ? "naive" : "deriv");
 
     mq_system_free(&sys);
 }
 
-/* ---- Equivalence test: C FES vs brute-force (same code path, sanity check) ----
- * For actual cross-check, run the Python test that imports both. */
+/* ---- Equivalence test: derivative FES vs naive ---- */
 
-static int equivalence_test(int n, int num_systems) {
+static int equivalence_test(int n, int num_systems, int use_naive) {
     uint8_t header[] = "c-fes-equivalence";
     size_t hlen = sizeof(header) - 1;
     int mismatches = 0;
@@ -399,21 +542,31 @@ static int equivalence_test(int n, int num_systems) {
         mq_system_t sys;
         derive_mq_system(header, hlen, nonce, n, &sys);
 
-        /* Count via FES */
-        uint64_t count = fes_count(&sys);
+        /* Count via derivative FES (or naive if use_naive) */
+        uint64_t count;
+        if (use_naive) {
+            count = fes_count_naive(&sys);
+        } else {
+            count = fes_count(&sys);
+        }
 
-        /* Verify the first 5 solutions actually satisfy the system */
-        int found = 0;
-        uint64_t total = (1ULL << n);
-        int verify_fails = 0;
-        for (uint64_t x = 0; x < total && found < 5; x++) {
-            if (eval_system(&sys, x) == 0) {
-                found++;
+        /* Cross-check: verify the count matches naive evaluation
+         * (for n <= 20 this is feasible for all systems) */
+        if (n <= 22) {
+            uint64_t count_check = fes_count_naive(&sys);
+            if (count != count_check) {
+                mismatches++;
+                fprintf(stderr, "MISMATCH at n=%d t=%d: deriv=%llu naive=%llu\n",
+                        n, t, (unsigned long long)count, (unsigned long long)count_check);
+            }
+        } else {
+            /* For larger n, just sanity-check count is in valid range */
+            if (count > (1ULL << n)) {
+                mismatches++;
+                fprintf(stderr, "FAIL at n=%d t=%d: count=%llu > 2^%d\n",
+                        n, t, (unsigned long long)count, n);
             }
         }
-        if (count > 0 && found == 0) verify_fails++;
-
-        if (verify_fails > 0) mismatches++;
 
         /* Print progress */
         if ((t + 1) % 100 == 0) {
@@ -424,26 +577,49 @@ static int equivalence_test(int n, int num_systems) {
         mq_system_free(&sys);
     }
 
-    printf("C FES equivalence at n=%d: %d systems, %d mismatches\n",
-           n, num_systems, mismatches);
+    printf("C FES equivalence at n=%d: %d systems, %d mismatches (%s)\n",
+           n, num_systems, mismatches, use_naive ? "naive" : "derivative");
     return mismatches;
 }
 
 /* ---- Solutions count for a specific header+nonce ---- */
 
-static void count_solutions(int n, const char *header_str, uint64_t nonce) {
+static void count_solutions(int n, const char *header_str, uint64_t nonce, int use_naive) {
     size_t hlen = strlen(header_str);
     mq_system_t sys;
     derive_mq_system((const uint8_t *)header_str, hlen, nonce, n, &sys);
 
-    uint64_t count = fes_count(&sys);
-    printf("n=%d header=\"%s\" nonce=%llu solutions=%llu\n",
-           n, header_str, (unsigned long long)nonce, (unsigned long long)count);
+    uint64_t count;
+    if (use_naive) {
+        count = fes_count_naive(&sys);
+    } else {
+        count = fes_count(&sys);
+    }
+    printf("n=%d header=\"%s\" nonce=%llu solutions=%llu (%s)\n",
+           n, header_str, (unsigned long long)nonce, (unsigned long long)count,
+           use_naive ? "naive" : "deriv");
 
     mq_system_free(&sys);
 }
 
+/* Parse --naive flag from argv; returns 1 if found, removes it from argc/argv */
+static int parse_naive_flag(int *argc, char **argv) {
+    int found = 0;
+    int j = 1;
+    for (int i = 1; i < *argc; i++) {
+        if (strcmp(argv[i], "--naive") == 0) {
+            found = 1;
+        } else {
+            argv[j++] = argv[i];
+        }
+    }
+    *argc = j;
+    return found;
+}
+
 int main(int argc, char **argv) {
+    int use_naive = parse_naive_flag(&argc, argv);
+
     if (argc >= 2 && strcmp(argv[1], "--self-test") == 0) {
         return self_test();
     }
@@ -453,14 +629,14 @@ int main(int argc, char **argv) {
             fprintf(stderr, "n must be in [2, 64]\n");
             return 1;
         }
-        benchmark(n);
+        benchmark(n, use_naive);
         return 0;
     }
     if (argc >= 2 && strcmp(argv[1], "--bench-all") == 0) {
-        printf("=== C FES benchmarks (CPU) ===\n");
+        printf("=== C FES benchmarks (CPU, %s) ===\n", use_naive ? "naive" : "derivative Gray-code");
         int ns[] = {20, 24, 28, 32, 36, 40};
         for (int i = 0; i < 6; i++) {
-            benchmark(ns[i]);
+            benchmark(ns[i], use_naive);
         }
         printf("Done.\n");
         return 0;
@@ -472,7 +648,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "usage: --equivalence N NUM (N in [2,30], NUM in [1,10000])\n");
             return 1;
         }
-        return equivalence_test(n, num);
+        return equivalence_test(n, num, use_naive);
     }
     if (argc >= 5 && strcmp(argv[1], "--solutions") == 0) {
         int n = atoi(argv[2]);
@@ -481,12 +657,12 @@ int main(int argc, char **argv) {
             fprintf(stderr, "n must be in [2, 64]\n");
             return 1;
         }
-        count_solutions(n, argv[3], nonce);
+        count_solutions(n, argv[3], nonce, use_naive);
         return 0;
     }
     fprintf(stderr,
-        "Usage: %s --self-test | --bench N | --bench-all |\n"
-        "                --equivalence N NUM | --solutions N HEADER NONCE\n",
+        "Usage: %s --self-test | --bench N [--naive] | --bench-all [--naive] |\n"
+        "                --equivalence N NUM [--naive] | --solutions N HEADER NONCE [--naive]\n",
         argv[0]);
     return 1;
 }

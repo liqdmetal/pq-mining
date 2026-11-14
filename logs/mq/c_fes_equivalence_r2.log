@@ -1,0 +1,30 @@
+=== C FES equivalence tests (derivative Gray-code vs naive) ===
+WSL gcc 15.2, -O3 -march=native
+
+--- n=12, 500 systems ---
+  100/500 systems done (mismatches=0)
+  200/500 systems done (mismatches=0)
+  300/500 systems done (mismatches=0)
+  400/500 systems done (mismatches=0)
+  500/500 systems done (mismatches=0)
+C FES equivalence at n=12: 500 systems, 0 mismatches (derivative)
+
+--- n=14, 300 systems ---
+  100/300 systems done (mismatches=0)
+  200/300 systems done (mismatches=0)
+  300/300 systems done (mismatches=0)
+C FES equivalence at n=14: 300 systems, 0 mismatches (derivative)
+
+--- n=16, 200 systems ---
+  100/200 systems done (mismatches=0)
+  200/200 systems done (mismatches=0)
+C FES equivalence at n=16: 200 systems, 0 mismatches (derivative)
+
+--- n=18, 100 systems ---
+  100/100 systems done (mismatches=0)
+C FES equivalence at n=18: 100 systems, 0 mismatches (derivative)
+
+--- n=20, 50 systems ---
+C FES equivalence at n=20: 50 systems, 0 mismatches (derivative)
+
+Total systems checked: 1150

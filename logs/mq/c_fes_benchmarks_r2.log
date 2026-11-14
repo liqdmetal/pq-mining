@@ -1,0 +1,23 @@
+=== C FES benchmarks (derivative Gray-code, WSL gcc 15.2 -O3 -march=native) ===
+
+START n=20 at Sat Nov 14 01:12:43 MST 2026
+n=20  solutions=1  time=0.0048 s  rate=2.20e+08 candidates/s  (deriv)
+END n=20 at Sat Nov 14 01:12:43 MST 2026
+
+START n=24 at Sat Nov 14 01:12:43 MST 2026
+n=24  solutions=0  time=0.0893 s  rate=1.88e+08 candidates/s  (deriv)
+END n=24 at Sat Nov 14 01:12:44 MST 2026
+
+START n=28 at Sat Nov 14 01:12:44 MST 2026
+n=28  solutions=1  time=1.5810 s  rate=1.70e+08 candidates/s  (deriv)
+END n=28 at Sat Nov 14 01:12:45 MST 2026
+
+START n=32 at Sat Nov 14 01:12:45 MST 2026
+n=32  solutions=0  time=28.5460 s  rate=1.50e+08 candidates/s  (deriv)
+END n=32 at Sat Nov 14 01:13:14 MST 2026
+
+START n=36 at Sat Nov 14 01:13:14 MST 2026
+n=36  solutions=0  time=517.7667 s  rate=1.33e+08 candidates/s  (deriv)
+END n=36 at Sat Nov 14 01:21:52 MST 2026
+
+START n=40 at Sat Nov 14 01:21:52 MST 2026
