@@ -12,6 +12,7 @@ Every measured number has a corresponding log file in `logs/mq/`.
 | Equations / syndrome bits | n (square system) | syndrome_bits = 256 |
 | Bounded weight? | No (any solution works) | Yes (w_max = 32) |
 | Retargeting | Hash target (SHA3-256) | Matched syndrome bits prefix |
+| Reference miner per share | Solve one square MQ system (FES) | Random-candidate sampling at t matched bits |
 | Per-attempt unit | Cost of solving one square system | Cost of finding one low-weight column combination |
 
 ## 2. Honest miner cost (CPU)
@@ -27,57 +28,117 @@ Source: `logs/mq/c_fes_benchmarks_r2.log`
 | 28 | 1.58 s | 1.7e+08 | 28.0 |
 | 32 | 28.5 s | 1.5e+08 | 32.0 |
 | 36 | 518 s | 1.3e+08 | 36.0 |
-| 40 | — (running) | — | 40.0 |
+| 40 | — (in progress) | — | 40.0 |
+| 44 | — (not measured; would take ~37 h) | — | 44.0 |
 
-*Benchmarks in progress; measured values fill in as they complete.*
+**Per-share cost note:** Each row is the cost to solve *one* random square MQ system
+(expected ~1 solution). For a hash-target PoW with t target bits, the expected number
+of systems a miner must solve before finding one whose solution hash has t leading
+zeros is 2^t. So total honest work per block = solve_cost(n) x 2^t.
 
-**Note on work units:** Each row is the cost to solve *one* random square MQ system (expected ~1 solution). For a hash-target PoW with t target bits, the expected number of systems a miner must solve before finding one whose solution hash has t leading zeros is 2^t. So total honest work per block ≈ solve_cost(n) × 2^t.
+**Equivalence verified:** derivative-table FES matches naive evaluation on 1150
+systems across n=12..20 (0 mismatches). See `logs/mq/c_fes_equivalence_r2.log`.
 
-### Chitin v2 — honest search cost
+### Chitin v2 — reference search cost
 
 At the default profile (512 columns, 256 syndrome bits, w_max = 32):
-- Expected honest work: 2^164 candidates per valid share
+- Expected per-share work: 2^164 candidates (naive random sampling at t = 164 matched bits)
 - Per-candidate cost: ~32 SHAKE-256 column derivations + 32 XORs (~microseconds)
 - Source: `docs/POW_SPEC.md` §5, `pqmine/bounded_work.py` `expected_work_log2()`
 
-## 3. Equal-honest-work comparison
+The reference miner is naive random-candidate sampling, which is what the
+matched-bits difficulty knob is calibrated to.
 
-To compare at equal expected honest work per block, we fix the total honest work
-at 2^164 (Chitin v2's current honest cost at t = 164 matched bits) and compute
-what MQ parameters would give the same honest work budget.
+## 3. Per-share algorithm comparison (reference miner vs best known)
 
-For MQ: honest_work = solve_cost(n) × 2^t, where t is the hash-target difficulty
-and solve_cost(n) ≈ 2^n (FES enumerates all 2^n candidates, with roughly
-constant work per candidate thanks to Gray-code incremental evaluation).
+The meaningful comparison is the **per-share speedup of the best-known algorithm
+over the reference miner**, along with the memory it needs. The hash-target or
+matched-bits difficulty factor cancels out (it applies identically to every
+algorithm), so the speedup ratio is the figure of merit.
 
-Setting honest_work = 2^164 = 2^n × 2^t → n + t = 164.
+### 3.1 Chitin-MQ (reference = FES)
 
-| Profile | n (variables) | t (target bits) | solve cost (log2) | total honest work (log2) | best-known attack (log2) | attack/honest margin |
-|---|---:|---:|---:|---:|---:|---:|
-| Chitin-MQ (option A) | 40 | 124 | 40.0 | 164.0 | 32.0 (crossbred*, unverified) | attack is **easier** than honest work |
-| Chitin-MQ (option B) | 60 | 104 | 60.0 | 164.0 | 48.0 (crossbred*, unverified) | attack is **easier** than honest work |
-| Chitin-MQ (option C) | 80 | 84 | 80.0 | 164.0 | 64.0 (crossbred*, unverified) | attack is **easier** than honest work |
-| Chitin v2 (512/256/32) | — | 164 (matched bits) | — | 164.0 | 82.45 (two-list MITM) | attack is **easier** than honest work |
+| algorithm | time per share (log2) | memory (log2) | speedup vs FES (log2) | status / source |
+|---|---:|---:|---:|---|
+| FES (reference) | ~n + log2(n) | ~n^2/64 (system storage) | 0.0 | measured (derivative Gray-code, this work) |
+| crossbred | 0.80 n | small (linear algebra workspace) | ~0.20 n | **UNVERIFIED** constant [JV17]; see §4 |
+| poly-method | 0.87 n | polynomial in n | ~0.13 n | asymptotic only, impractical for n<200 [Din21] |
+| Grover (quantum queries) | n/2 | quantum oracle | ~n/2 | query model, not gate count [Grover 1996] |
 
-*Crossbred constant is UNVERIFIED (see §4). These are illustrative, not security claims.
+Example at n=40:
 
-**Interpretation:** Both profiles have the same qualitative structure — the best
-known attack is significantly cheaper than honest search. The ratio is the
-meaningful comparison, not the absolute cost. For Chitin v2, MITM attack cost
-/ honest work ≈ 2^82.5 / 2^164 ≈ 2^(-81.5). For MQ with the unverified
-crossbred estimate, the ratio would be even more favorable to the attacker
-(crossbred exponent ~0.80n vs honest FES exponent ~n).
+| algorithm | time per share (log2) | memory (log2) | speedup vs FES (log2) | status |
+|---|---:|---:|---:|---|
+| FES (reference) | 45.32 | ~250 | 0.00 | measured |
+| crossbred | 32.00* | small | 13.32* | UNVERIFIED constant |
+| poly-method | 34.80** | polynomial | 10.52** | asymptotic, impractical |
+| Grover queries | 20.00*** | quantum oracle | 25.32*** | query model |
 
-**Key caveat for MQ:** The crossbred constant has not been verified against
-original-paper timings or MQEstimator. With a different (worse) constant, the
-attack margin would change. This is why the crossbred column is marked
-UNVERIFIED — do not use these numbers for security claims.
+*crossbred constant UNVERIFIED — 0.80n is a heuristic. For a proper estimate,
+use MQEstimator (Bellini, Makarim, Sanna, Verbel).*
 
-## 4. Best-known attack cost
+**Caveat for the MQ profile:** If crossbred (or any other algebraic algorithm)
+is actually faster than FES in practice, then the *real* reference miner is
+crossbred, not FES, and the security margin should be measured against that.
+With the UNVERIFIED 0.80n constant, crossbred would be ~2^13 faster at n=40,
+which is large enough to shift the entire margin analysis. This is why the
+crossbred column is marked UNVERIFIED — do not treat these numbers as a security
+claim.
 
-All costs in log2(bit ops). Sources cited inline; asymptotic estimates
-are labelled. See `pqmine/mq/attack_cost.py` for the full table and
-`logs/mq/attack_cost_table.log`.
+### 3.2 Chitin v2 (reference = naive random sampling at t=164)
+
+| algorithm | time per share (log2) | memory (log2) | speedup vs reference (log2) | source |
+|---|---:|---:|---:|---|
+| Naive random sampling (reference) | 164.00 | negligible | 0.00 | `docs/POW_SPEC.md` §5 |
+| Walk search (practical miner) | ~164 | ~8 MB (scratchpad) | ~0 | `docs/POW_SPEC.md` §2/§7 |
+| Two-list MITM (best memory=time point) | 82.45 | 82.45 | 81.55 | `pqmine/bounded_work.py` `mitm_attack_work()` |
+
+**The central finding for Chitin v2:** The matched-bits difficulty knob is
+calibrated to naive sampling (2^164 per share), but a two-list meet-in-the-middle
+finds a valid share in ~2^82.5 time with ~2^82.5 memory. That is a ~2^81.5 speedup.
+
+Whether this matters in practice depends entirely on memory. 2^82 entries is
+physically infeasible today (each entry is a syndrome + column index, so
+~2^82 x 64 bytes ≈ 3 x 10^26 bytes ≈ 300 yottabytes).
+
+### 3.3 Chitin v2 — time–memory trade-off
+
+The MITM can be run with less memory by using smaller lists (splitting at a
+different column index). The table below shows the trade-off curve computed by
+`mitm_split_sweep()` in `pqmine/bounded_work.py` for the default profile
+(512 columns, 256 syndrome bits, w_max = 32, t = 164 matched bits).
+
+| memory (log2 entries) | time (log2) | speedup vs reference (log2) | left_weight | right_weight | split_index |
+|---:|---:|---:|---:|---:|---:|
+| 9.0 | 164.0 | 0.0 | 0 | 1 | 1 |
+| 16.9 | 154.1 | 9.9 | 6 | 2 | 12 |
+| 24.2 | 140.7 | 23.3 | 13 | 3 | 26 |
+| 31.0 | 126.0 | 38.0 | 16 | 4 | 33 |
+| 37.5 | 113.9 | 50.1 | 21 | 5 | 41 |
+| 43.7 | 101.1 | 62.9 | 23 | 6 | 47 |
+| 49.6 | 89.7 | 74.3 | 25 | 7 | 52 |
+| 55.2 | 81.0 | 83.0 | 24 | 8 | 60 |
+| 60.7 | 79.9 | 84.1 | 23 | 9 | 70 |
+| 65.8 | 99.4 | 64.6 | 22 | 10 | 80 |
+| 70.6 | 96.4 | 67.6 | 21 | 11 | 95 |
+| 74.8 | 90.2 | 73.8 | 20 | 12 | 115 |
+| 78.6 | 87.1 | 76.9 | 19 | 13 | 140 |
+| 81.5 | 82.4 | 81.6 | 18 | 14 | 170 |
+| 82.4 | 82.4 | 81.6 | 17 | 15 | 215 (optimum) |
+
+**Interpretation:** Even at memory = 2^40 entries (≈ 640 terabytes if each entry
+is 64 bytes — still far beyond practical single-machine capacity), the speedup
+is already ~2^50 over naive sampling. At 2^50 entries it is ~2^74. The curve
+peaks around memory = time ≈ 2^82.5.
+
+**Important caveat:** These are upper bounds, not proven hardness. The MITM
+analysis shows that *at least one* algorithm achieves this speedup; better
+algorithms may exist (e.g. BJMM, May–Meurer–Thomae, ISD variants).
+
+## 4. Best-known attack cost table (MQ)
+
+All costs in log2(bit ops). See `pqmine/mq/attack_cost.py` for the full table
+and `logs/mq/attack_cost_table.log`.
 
 | n | exhaustive | FES | crossbred* | poly-method** | Grover queries*** |
 |---|---:|---:|---:|---:|---:|
@@ -99,11 +160,6 @@ Source: Joux-Vitse 2017 (crossbred algorithm); constant not verified.
 \*\* Asymptotic only; impractical for n < 200 (Dinur 2021; Lokshtanov et al. 2017).
 
 \*\*\* Quantum query model; gate count is higher (Grover 1996).
-
-**Chitin v2 attack cost:** The two-list MITM upper bound is 82.45 bits at the
-default profile (512 columns, w_max = 32, 164 matched bits). This is an
-*upper bound* on the attacker's work, not a proven floor.
-See `docs/POW_SPEC.md` §6, `pqmine/bounded_work.py` `mitm_attack_work()`.
 
 ## 5. Verifier cost
 
@@ -156,32 +212,41 @@ See `docs/POW_SPEC.md` §6.
 | Retargeting collapse | **Partial-match collapses** (see spec §1; test in `test_mq_partial_match.py`); hash-target retargeting is safe | Syndrome prefix retargeting is safe (linear, prefix = first t bits) |
 | Quantum advantage | Grover gives sqrt speedup on FES search | Grover on the search space; also quantum ISD algorithms |
 | System instance | SHAKE-256 from header+nonce (same binding as Chitin) | SHAKE-256 from header+nonce (same binding) |
-| Verification asymmetry | Moderate: O(n³) vs O(2^n) search | Large: O(w * SHAKE) vs combinatorial search |
+| Verification asymmetry | Moderate: O(n³) vs O(2^n) search | Large: O(w x SHAKE) vs combinatorial search |
 
 ## 8. Key takeaways (research, not conclusions)
 
-1. **MQ has a much smaller per-attempt work unit.** At n=40, one system
-   solve is ~2^40 candidates vs Chitin's ~2^164 expected work. To match
-   Chitin's total work, MQ would need a hash target of ~2^124, and the
-   per-attempt cost is much higher (worse for light clients).
+1. **Both profiles have a gap between the reference miner and the best-known
+   algorithm.** The gap is what matters, not the absolute cost.
 
-2. **Both have attack cost < honest cost.** The meaningful comparison is
-   the *ratio* of best-known-attack cost to honest work. For Chitin v2
-   at t=164, this ratio is ~2^(-81.5) (MITM / honest). For MQ at n=40
-   with the UNVERIFIED crossbred estimate, the ratio would be even more
-   attacker-favorable.
+2. **Chitin-MQ's gap: poorly quantified.** The crossbred constant is UNVERIFIED.
+   With the heuristic 0.80n estimate, the gap would be ~2^(0.2n) — e.g. ~2^8
+   at n=40. But if crossbred is actually slower, or if algebraic attacks on
+   random square systems are not competitive with FES in practice, the gap
+   could be much smaller. The polynomial method is even more uncertain
+   (asymptotic only, not competitive for n < 200).
 
-3. **Retargeting is more fragile for MQ.** Partial-match retargeting
+3. **Chitin v2's gap: better understood but huge at high memory.** The two-list
+   MITM is a simple, constructive upper bound with no hidden constants: at
+   memory = time ≈ 2^82.5, it is ~2^81.5 faster than the naive reference
+   miner. However, this requires ~2^82 entries of memory, which is physically
+   infeasible. At memory levels accessible today, the speedup is smaller but
+   still very large (e.g. ~2^50 at 2^40 entries — which is still ~640 TB).
+
+4. **The qualitative structure is similar.** Both profiles have a naive
+   reference miner, a substantially faster algorithm, and the gap depends
+   on memory. The difference is that MQ's faster algorithm (crossbred) is
+   unverified and its constant is uncertain, while Chitin's faster algorithm
+   (MITM) is simple and its cost is exact, but requires enormous memory to
+   achieve the theoretical maximum speedup.
+
+5. **Retargeting is more fragile for MQ.** Partial-match retargeting
    collapses immediately (2^(n-t) solutions, trivial search). Chitin's
    syndrome-prefix retargeting is safe because each matched bit halves
    the solution count linearly. MQ uses hash-target retargeting to avoid
    this, which trades away partial-match efficiency for safety.
 
-4. **GPU advantage would likely be larger for MQ.** FES is pure integer
-   compute with no memory bandwidth constraint. Chitin's walk is more
-   memory-bound. But this is unmeasured for MQ — see §6.
-
-5. **Neither is "post-quantum secure" as a PoW.** Grover gives a quadratic
+6. **Neither is "post-quantum secure" as a PoW.** Grover gives a quadratic
    speedup on both search problems. The question is the *classical* security
    margin and whether the problem is a good fit for GPU/ASIC.
 
@@ -201,7 +266,9 @@ See `docs/POW_SPEC.md` §6.
 | `tests/test_mq_partial_match.py` | Negative result: partial-match collapse |
 | `logs/mq/fes_equivalence_1000.log` | 1000-system FES = brute-force (0 mismatches at n=10; cross-checked at n=12) |
 | `logs/mq/c_fes_benchmarks_r2.log` | C FES benchmarks (derivative Gray-code, measured) |
-| `logs/mq/c_fes_equivalence_r2.log` | C FES equivalence (derivative vs naive, n=12..20) |
+| `logs/mq/c_fes_equivalence_r2.log` | C FES equivalence (derivative vs naive, n=12..20, 1150 systems) |
 | `logs/mq/verifier_benchmark.log` | Verifier microbenchmark (averaged 500-1000 iterations) |
 | `logs/mq/attack_cost_table.log` | Attack cost table (full version) |
 | `logs/mq/partial_match_collapse.log` | Partial-match collapse demonstration |
+| `tools/run_fes_benchmarks.sh` | WSL benchmark helper script |
+| `tools/run_fes_equivalence.sh` | WSL equivalence test helper script |
