@@ -5,7 +5,7 @@ security claim: these are reference points for a *comparison* with Chitin.
 
 Attack families covered:
   1. Exhaustive search / Fast Exhaustive Search (FES) — Bouillaguet et al. 2010
-  2. Crossbred algorithm (Joux-Vitse 2017)
+  2. Crossbred algorithm (Joux-Vitse 2017) — UNVERIFIED constant
   3. Polynomial method / solving-degree based (Lokshtanov et al. 2017;
      Dinur 2021) — labelled as asymptotic, impractical for n < 200
   4. Grover / quantum query model — 2^(n/2) oracle calls
@@ -13,7 +13,7 @@ Attack families covered:
 All costs are in "bit operations" or "oracle calls" as noted; they are
 *asymptotic estimates with constant factors dropped* unless explicitly
 labelled otherwise. The "honest cost" baseline is the cost of solving one
-random system with FES (≈ n * 2^n bit ops for exhaustive, but FES with
+random system with FES (approx. n * 2^n bit ops for exhaustive, but FES with
 Gray-code enumeration drops it to ~2^n bit ops amortized per candidate
 with precomputation).
 
@@ -22,7 +22,9 @@ Sources cited in-code:
            Yang. "Fast Exhaustive Search for Polynomial Systems in F2."
            CHES 2010.
   [JV17]   Joux, Vitse. "A crossbred algorithm for solving boolean
-           polynomial systems." IACR Cryptol. ePrint Arch. 2017.
+           polynomial systems." IACR Cryptol. ePrint Arch. 2017/398.
+           (crossbred cost constant in this file is UNVERIFIED — see
+           crossbred_cost docstring)
   [LPS17]  Lokshtanov, Paturi, Saurabh, Wahlstrom. "Hardness of
            partially symmetric Boolean CSPs." 2017.
   [Din21]  Dinur. "Improved Algorithms for Solving Polynomial Systems
@@ -41,8 +43,8 @@ class AttackCostRow:
     n: int
     # Log2 of the cost (bit operations unless noted). These are *estimates*.
     exhaustive_log2: float       # naive: n * 2^n evals; log2(n) + n
-    fes_log2: float              # FES Gray-code: ~2^n + precomputation; ≈ n
-    crossbred_log2: float        # crossbred Joux-Vitse estimate; ~0.79n for large n
+    fes_log2: float              # FES Gray-code: ~2^n + precomputation; ~ n
+    crossbred_log2: float        # crossbred Joux-Vitse estimate; UNVERIFIED
     poly_method_log2: float      # polynomial method; asymptotic, labelled
     grover_log2: float           # quantum query model: n/2
     honest_fes_log2: float       # miner cost: same as fes_log2 (solve one system)
@@ -65,10 +67,10 @@ def fes_cost(n: int) -> float:
     Bouillaguet et al. show that with Gray-code enumeration and incremental
     evaluation, each step updates the value of all n polynomials in O(n) bit
     ops total (only the monomials containing the flipped bit change).
-    Total bit ops ≈ (2^n) * n, but with heavy bit-parallelism (64-bit words),
+    Total bit ops ~ (2^n) * n, but with heavy bit-parallelism (64-bit words),
     practical speed is closer to 2^n / word_width * n cycles.
-    log2 ≈ n + log2(n).
-    Source: [BCC+10] Theorem 3 + implementation results.
+    log2 ~ n + log2(n).
+    Source: [BCC+10] Section 3.1 + implementation results.
     """
     return n + math.log2(max(n, 1))
 
@@ -76,16 +78,22 @@ def fes_cost(n: int) -> float:
 def crossbred_cost(n: int) -> float:
     """Crossbred algorithm (Joux-Vitse) for square MQ over GF(2).
 
+    UNVERIFIED: the constant below is a rough heuristic. Do NOT use this
+    number for security claims or as a definitive attack cost.
+
     Crossbred is a hybrid between Groebner-basis and brute-force: it
     guesses k variables, does linear algebra on the remaining.
-    For random square systems, the optimal k gives cost ~ 2^{0.79 n}
-    for large n (asymptotic). For small n (20-50) the constant is higher.
+    The asymptotic exponent for square systems is reported as less than 1
+    by Joux-Vitse, but the exact constant depends on implementation details,
+    the number of solutions expected, and the choice of parameters (D, k, d).
 
-    We use the heuristic formula from Joux-Vitse 2017: cost ≈ 2^{0.80 n}
-    for n in [20, 80]. This is an *estimate*, not a proven bound.
-    Source: [JV17] Table 1 + asymptotic analysis.
+    We use a conservative heuristic of 0.80 * n as the dominant exponent.
+    This is NOT verified against the original paper's measured timings.
+    For a proper estimate, use the MQEstimator
+    (Bellini, Makarim, Sanna, Verbel; mq-estimator.readthedocs.io).
+
+    Source: [JV17] — constant unverified; see note above.
     """
-    # Heuristic: 0.80 * n for the dominant term (conservative, from JV17 Fig 3)
     return 0.80 * n
 
 
@@ -120,8 +128,8 @@ def honest_cost(n: int) -> float:
     """Honest miner cost = FES cost to solve one system.
 
     A miner must solve one random square system per nonce. Expected
-    number of solutions per system ≈ 1 (Poisson, for a random square
-    system over GF(2)). So cost ≈ FES cost per nonce.
+    number of solutions per system ~ 1 (Poisson, for a random square
+    system over GF(2)). So cost ~ FES cost per nonce.
     """
     return fes_cost(n)
 
@@ -141,7 +149,7 @@ def cost_table(n_values: List[int]) -> List[AttackCostRow]:
             notes=(
                 "exhaustive naive upper bound; "
                 "FES [BCC+10]; "
-                "crossbred heuristic [JV17]; "
+                "crossbred UNVERIFIED constant [JV17]; "
                 "poly-method asymptotic [Din21] (impractical for n<200); "
                 "Grover query model"
             ),
@@ -160,14 +168,15 @@ def format_table(rows: List[AttackCostRow]) -> str:
             f"| {r.n} "
             f"| {r.exhaustive_log2:.2f} "
             f"| {r.fes_log2:.2f} "
-            f"| {r.crossbred_log2:.2f} "
-            f"| {r.poly_method_log2:.2f}* "
-            f"| {r.grover_log2:.2f}† "
+            f"| {r.crossbred_log2:.2f}* "
+            f"| {r.poly_method_log2:.2f}** "
+            f"| {r.grover_log2:.2f}*** "
             f"| {r.honest_fes_log2:.2f} |"
         )
     lines.append("")
-    lines.append("* Asymptotic only; impractical for n < 200.")
-    lines.append("† Quantum query model; gate count higher.")
+    lines.append("* Crossbred constant is UNVERIFIED (see crossbred_cost docstring).")
+    lines.append("** Asymptotic only; impractical for n < 200.")
+    lines.append("*** Quantum query model; gate count higher.")
     lines.append("")
     lines.append("All costs in log2(bit ops) unless noted. See attack_cost.py for sources.")
     return "\n".join(lines)
