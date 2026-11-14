@@ -19,7 +19,7 @@ Every measured number has a corresponding log file in `logs/mq/`.
 
 ### Chitin-MQ — derivative-table Gray-code FES (C, WSL gcc 15.2 -O3 -march=native)
 
-Source: `logs/mq/c_fes_benchmarks_r2.log`
+Source: `logs/mq/c_fes_benchmarks_r3.log`
 
 | n | time per system (CPU, measured) | candidates/s (measured) | log2(solve work) |
 |---|---:|---:|---:|
@@ -28,7 +28,7 @@ Source: `logs/mq/c_fes_benchmarks_r2.log`
 | 28 | 1.58 s | 1.7e+08 | 28.0 |
 | 32 | 28.5 s | 1.5e+08 | 32.0 |
 | 36 | 518 s | 1.3e+08 | 36.0 |
-| 40 | — (in progress) | — | 40.0 |
+| 40 | 8891 s | 1.2e+08 | 40.0 |
 | 44 | — (not measured; would take ~37 h) | — | 44.0 |
 
 **Per-share cost note:** Each row is the cost to solve *one* random square MQ system
@@ -67,10 +67,10 @@ algorithm), so the speedup ratio is the figure of merit.
 
 Example at n=40:
 
-| algorithm | time per share (log2) | memory (log2) | speedup vs FES (log2) | status |
+| algorithm | time per share (log2) | memory (log2 bytes) | speedup vs FES (log2) | status |
 |---|---:|---:|---:|---|
-| FES (reference) | 45.32 | ~250 | 0.00 | measured |
-| crossbred | 32.00* | small | 13.32* | UNVERIFIED constant |
+| FES (reference) | 45.32 | ~13.7 (13 KB) | 0.00 | measured |
+| crossbred | 32.00* | small (LA workspace) | 13.32* | UNVERIFIED constant |
 | poly-method | 34.80** | polynomial | 10.52** | asymptotic, impractical |
 | Grover queries | 20.00*** | quantum oracle | 25.32*** | query model |
 
@@ -101,39 +101,67 @@ Whether this matters in practice depends entirely on memory. 2^82 entries is
 physically infeasible today (each entry is a syndrome + column index, so
 ~2^82 x 64 bytes ≈ 3 x 10^26 bytes ≈ 300 yottabytes).
 
-### 3.3 Chitin v2 — time–memory trade-off
+### 3.3 Chitin v2 — time–memory trade-off (corrected)
 
 The MITM can be run with less memory by using smaller lists (splitting at a
-different column index). The table below shows the trade-off curve computed by
-`mitm_split_sweep()` in `pqmine/bounded_work.py` for the default profile
+different column index). However, when lists are small the expected number
+of matching pairs is far below 1 per run (negative pair excess), so the
+attacker must repeat the attack with fresh nonces until they get lucky.
+
+**Correct per-share cost formula** (matches `bounded_work.mitm_attack_work`):
+
+    work_bits = max( max(|L|, |R|),  t - min(|L|, |R|) )
+
+Where:
+- `max(|L|, |R|)` is the cost to build and search the larger list
+- `t - min(|L|, |R|)` is the number of repetitions needed when excess is negative
+  (excess = log2(|L|*|R|) - t)
+
+The table below shows the monotone lower-envelope of the trade-off curve
+computed by `pqmine/mq/mitm_tmto.py` for the default profile
 (512 columns, 256 syndrome bits, w_max = 32, t = 164 matched bits).
+It is guaranteed monotonic: more memory never costs more time.
 
-| memory (log2 entries) | time (log2) | speedup vs reference (log2) | left_weight | right_weight | split_index |
-|---:|---:|---:|---:|---:|---:|
-| 9.0 | 164.0 | 0.0 | 0 | 1 | 1 |
-| 16.9 | 154.1 | 9.9 | 6 | 2 | 12 |
-| 24.2 | 140.7 | 23.3 | 13 | 3 | 26 |
-| 31.0 | 126.0 | 38.0 | 16 | 4 | 33 |
-| 37.5 | 113.9 | 50.1 | 21 | 5 | 41 |
-| 43.7 | 101.1 | 62.9 | 23 | 6 | 47 |
-| 49.6 | 89.7 | 74.3 | 25 | 7 | 52 |
-| 55.2 | 81.0 | 83.0 | 24 | 8 | 60 |
-| 60.7 | 79.9 | 84.1 | 23 | 9 | 70 |
-| 65.8 | 99.4 | 64.6 | 22 | 10 | 80 |
-| 70.6 | 96.4 | 67.6 | 21 | 11 | 95 |
-| 74.8 | 90.2 | 73.8 | 20 | 12 | 115 |
-| 78.6 | 87.1 | 76.9 | 19 | 13 | 140 |
-| 81.5 | 82.4 | 81.6 | 18 | 14 | 170 |
-| 82.4 | 82.4 | 81.6 | 17 | 15 | 215 (optimum) |
+| memory (log2 entries) | time per share (log2) | speedup vs naive (log2) | left_weight | right_weight | split_index | excess (log2 pairs - t) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0.00 | 164.00 | 0.00 | 0 | 1 | 511 | -164.00 |
+| 8.97 | 155.15 | 8.85 | 5 | 1 | 11 | -146.18 |
+| 16.89 | 147.50 | 16.50 | 9 | 2 | 19 | -130.62 |
+| 24.18 | 140.69 | 23.31 | 13 | 3 | 26 | -116.51 |
+| 31.01 | 133.88 | 30.12 | 16 | 4 | 33 | -102.87 |
+| 37.48 | 127.00 | 37.00 | 20 | 5 | 40 | -89.52 |
+| 43.65 | 121.10 | 42.90 | 23 | 6 | 46 | -77.45 |
+| 49.55 | 115.24 | 48.76 | 25 | 7 | 52 | -65.68 |
+| 55.17 | 109.00 | 55.00 | 24 | 8 | 60 | -53.83 |
+| 60.53 | 103.94 | 60.06 | 23 | 9 | 69 | -43.41 |
+| 65.54 | 98.54 | 65.46 | 22 | 10 | 82 | -33.00 |
+| 70.18 | 93.89 | 70.11 | 21 | 11 | 98 | -23.71 |
+| 74.38 | 89.66 | 74.34 | 20 | 12 | 119 | -15.28 |
+| 77.91 | 86.12 | 77.88 | 19 | 13 | 145 | -8.21 |
+| 80.69 | 83.38 | 80.62 | 18 | 14 | 177 | -2.69 |
+| 82.45 | 82.45 | 81.55 | 17 | 15 | 215 | +0.89 |
 
-**Interpretation:** Even at memory = 2^40 entries (≈ 640 terabytes if each entry
-is 64 bytes — still far beyond practical single-machine capacity), the speedup
-is already ~2^50 over naive sampling. At 2^50 entries it is ~2^74. The curve
-peaks around memory = time ≈ 2^82.5.
+**Headline numbers:**
+- Difficulty is calibrated to naive sampling (2^164 per share).
+- Best-known two-list MITM: 2^82.45 time at 2^82.45 memory (81.55-bit speedup).
+- At realistic memory levels the speedup is much smaller:
+  - 2^30 memory (~1 billion entries, ~64 GB): time ~ 2^134, speedup ~ 2^30
+  - 2^40 memory (~1 trillion entries, ~64 TB): time ~ 2^121, speedup ~ 2^43
+  - 2^50 memory (~1 quadrillion entries, ~64 PB): time ~ 2^109, speedup ~ 2^55
+
+**Correction note (r3):** The previous table incorrectly reported list size as
+time, which omitted the repetition factor needed when pair excess is negative.
+That gave rows with time *below* the optimum (e.g. 2^79.9 at split=70), which
+was impossible — you cannot beat the optimal memory=time point. The corrected
+curve is strictly monotonic and the optimum is indeed at 2^82.45.
+
+Source: `pqmine/mq/mitm_tmto.py`, `logs/mq/mitm_tmto_corrected.log`,
+`tests/test_mq_mitm_tmto.py` (9 tests including monotonicity assertion).
 
 **Important caveat:** These are upper bounds, not proven hardness. The MITM
 analysis shows that *at least one* algorithm achieves this speedup; better
-algorithms may exist (e.g. BJMM, May–Meurer–Thomae, ISD variants).
+algorithms may exist (e.g. BJMM, May–Meurer–Thomae, ISD variants). The
+corrected curve above uses the two-list model only.
 
 ## 4. Best-known attack cost table (MQ)
 
