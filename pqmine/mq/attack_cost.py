@@ -75,11 +75,54 @@ def fes_cost(n: int) -> float:
     return n + math.log2(max(n, 1))
 
 
+def crossbred_breakeven_constant(n: int) -> float:
+    """The largest exponent c for which crossbred (c*n) can beat FES.
+
+    This is the one part of the crossbred comparison that does NOT depend on
+    the unverified constant. FES costs log2 ~ n + log2(n) bit ops; crossbred
+    is modelled as c*n. Crossbred is faster exactly when
+
+        c*n < n + log2(n)   <=>   c < 1 + log2(n)/n
+
+    so the break-even exponent is 1 + log2(n)/n, which is DECREASING in n and
+    tends to 1. Consequence worth stating plainly: for every n in the table,
+    crossbred can only beat FES if its exponent is below 1.13 at n=40 and
+    approaches 1 as n grows. The uncertainty in the constant is therefore not
+    "somewhere near parity" -- an exponent at or above the break-even makes
+    crossbred strictly worse than FES, i.e. a non-attack.
+
+    Source: derived here from exhaustive_cost/fes_cost; no external constant.
+    """
+    if n < 1:
+        raise ValueError(f"n must be >= 1, got {n}")
+    return 1.0 + math.log2(n) / n
+
+
+def crossbred_speedup_log2(n: int, c: float = 0.80) -> float:
+    """log2 speedup of crossbred over FES for a GIVEN exponent c.
+
+    Exposed so a sensitivity sweep can vary c without editing the module: the
+    whole point of the UNVERIFIED label is that the answer must be reported as
+    a function of c, not as a single number. Negative results mean crossbred
+    is slower than FES at that exponent (see crossbred_breakeven_constant).
+
+    With the module default c=0.80 this reproduces the "speedup vs FES"
+    column in docs/MQ_POW_COMPARISON.md section 3.1.
+    """
+    return fes_cost(n) - c * n
+
+
 def crossbred_cost(n: int) -> float:
     """Crossbred algorithm (Joux-Vitse) for square MQ over GF(2).
 
     UNVERIFIED: the constant below is a rough heuristic. Do NOT use this
     number for security claims or as a definitive attack cost.
+
+    What IS verifiable, and is checked by tests/test_mq_attack_cost.py: the
+    break-even exponent (crossbred_breakeven_constant) and the direction of
+    the sensitivity (crossbred_speedup_log2 is strictly decreasing in c). The
+    constant 0.80 itself is a literature question, not a code question; see
+    the caveat in docs/MQ_POW_COMPARISON.md section 4.
 
     Crossbred is a hybrid between Groebner-basis and brute-force: it
     guesses k variables, does linear algebra on the remaining.
@@ -87,8 +130,9 @@ def crossbred_cost(n: int) -> float:
     by Joux-Vitse, but the exact constant depends on implementation details,
     the number of solutions expected, and the choice of parameters (D, k, d).
 
-    We use a conservative heuristic of 0.80 * n as the dominant exponent.
-    This is NOT verified against the original paper's measured timings.
+    We use a heuristic of 0.80 * n as the dominant exponent. This is NOT
+    verified against the original paper's measured timings, and it is NOT
+    known to be conservative -- treat it as neutral-to-optimistic.
     For a proper estimate, use the MQEstimator
     (Bellini, Makarim, Sanna, Verbel; mq-estimator.readthedocs.io).
 

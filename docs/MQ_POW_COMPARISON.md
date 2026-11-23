@@ -85,6 +85,14 @@ which is large enough to shift the entire margin analysis. This is why the
 crossbred column is marked UNVERIFIED — do not treat these numbers as a security
 claim.
 
+**What is verifiable here (added 2026-11-23).** The exponent is not verifiable, but the *boundary* is. Crossbred (modelled `c·n`) beats FES (`n + log2 n`) exactly when `c < 1 + log2(n)/n`. That break-even exponent is derived from the FES cost already in this repo, needs no external constant, is strictly decreasing in n, and tends to 1:
+
+| n | 16 | 24 | 32 | 40 | 48 | 64 | 1024 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| break-even `c*` | 1.250 | 1.191 | 1.156 | 1.133 | 1.116 | 1.094 | 1.0098 |
+
+So the honest statement about the uncertainty is narrower than "we don't know the constant": any exponent at or above `c*` makes crossbred *strictly worse than FES*, i.e. not an attack at all. The uncertainty only reopens the question for `c < c*`, where the gap is a monotone function of c (`crossbred_speedup_log2(n, c)`). Both facts are pinned by `tests/test_mq_attack_cost.py` with negative controls, including a sensitivity sweep — so a future edit that quietly raises the constant past break-even moves a test rather than the prose.
+
 ### 3.2 Chitin v2 (reference = naive random sampling at t=164)
 
 | algorithm | time per share (log2) | memory (log2) | speedup vs reference (log2) | source |
