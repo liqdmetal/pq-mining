@@ -286,17 +286,21 @@ See `docs/POW_SPEC.md` §6.
 | `pqmine/mq/verifier.py` | Fail-closed share verification |
 | `pqmine/mq/solve_ref.py` | Gray-code FES solver + brute-force oracle |
 | `pqmine/mq/attack_cost.py` | Symbolic attack cost table with citations |
+| `pqmine/mq/mitm_tmto.py` | Chitin v2 MITM time–memory trade-off (corrected, monotone envelope) |
 | `cuda/mq_fes.c` | C FES implementation (derivative-table Gray-code + naive reference) |
 | `tests/mq_golden_vectors.json` | Golden vectors: n=16, 20, 24 (5 pairs each) |
 | `tests/test_mq_instance.py` | Instance derivation + golden vector tests |
 | `tests/test_mq_verifier.py` | Fail-closed verifier tests (21 cases) |
 | `tests/test_mq_solver.py` | FES correctness + 1000-system equivalence |
 | `tests/test_mq_partial_match.py` | Negative result: partial-match collapse |
+| `tests/test_mq_mitm_tmto.py` | MITM TMTO monotonicity + correctness tests (9 tests) |
 | `logs/mq/fes_equivalence_1000.log` | 1000-system FES = brute-force (0 mismatches at n=10; cross-checked at n=12) |
 | `logs/mq/c_fes_benchmarks_r2.log` | C FES benchmarks (derivative Gray-code, measured) |
+| `logs/mq/c_fes_benchmarks_r3.log` | C FES benchmarks r3 — adds n=40 measurement (8891 s, 1.24e8 cand/s) |
 | `logs/mq/c_fes_equivalence_r2.log` | C FES equivalence (derivative vs naive, n=12..20, 1150 systems) |
 | `logs/mq/verifier_benchmark.log` | Verifier microbenchmark (averaged 500-1000 iterations) |
 | `logs/mq/attack_cost_table.log` | Attack cost table (full version) |
 | `logs/mq/partial_match_collapse.log` | Partial-match collapse demonstration |
+| `logs/mq/mitm_tmto_corrected.log` | Chitin v2 MITM time–memory trade-off (corrected, monotone envelope, 23 points) |
 | `tools/run_fes_benchmarks.sh` | WSL benchmark helper script |
 | `tools/run_fes_equivalence.sh` | WSL equivalence test helper script |
