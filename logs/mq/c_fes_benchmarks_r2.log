@@ -21,3 +21,7 @@ n=36  solutions=0  time=517.7667 s  rate=1.33e+08 candidates/s  (deriv)
 END n=36 at Sat Nov 14 01:21:52 MST 2026
 
 START n=40 at Sat Nov 14 01:21:52 MST 2026
+n=40  solutions=1  time=8891.2539 s  rate=1.24e+08 candidates/s  (deriv)
+END n=40 at Sat Nov 14 03:50:03 MST 2026
+=== Benchmark run complete (n=20..40) ===
+n=44 not measured: would take ~37h (exceeds spec guidance of under ~1h).
