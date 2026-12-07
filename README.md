@@ -106,3 +106,8 @@ See `docs/RESTRICTION_AUDIT.md`; the current option-2 specification is
 
 Passing tests demonstrate exercised behavior only. They do not establish
 post-quantum security, ASIC resistance, or production readiness.
+
+## Licence
+
+BSD-3-Clause. See [LICENSE](LICENSE). Third-party dependencies and any
+third-party algorithm references are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
