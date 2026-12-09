@@ -162,5 +162,95 @@ class ParamsTests(unittest.TestCase):
         self.assertEqual(expected_work_log2(PoWParams(matched_bits=164)), 164.0)
 
 
+class FailClosedBoundaryTests(unittest.TestCase):
+    """verify_share is a consensus boundary: hostile in-process input, no leak.
+
+    These pin the two properties the bounded lazy derivation path must keep:
+    the instance fields are read once, and anything the strict parameter API
+    rejects is rejected here with a Verdict rather than an exception.
+    """
+
+    PARAMS = PoWParams(n_columns=64, syndrome_bits=64, w_max=4, matched_bits=10)
+    HEADER = b"hardening-header"
+
+    def setUp(self):
+        share = find_share(self.HEADER, self.PARAMS)
+        self.assertIsNotNone(share)
+        self.assertTrue(verify_share(share, self.PARAMS).valid)
+        self.share = share
+
+    def _doctored(self, **overrides):
+        """A PoWParams whose frozen field bypasses __post_init__ validation."""
+        params = PoWParams(
+            n_columns=64, syndrome_bits=64, w_max=4, matched_bits=10,
+        )
+        for field, value in overrides.items():
+            object.__setattr__(params, field, value)
+        return params
+
+    def test_header_and_nonce_are_read_once(self):
+        share = self.share
+        reads = {"header": 0, "nonce": 0}
+
+        class Live:
+            """Share-like object whose header changes on the second read."""
+
+            support = share.support
+
+            @property
+            def header(self):
+                reads["header"] += 1
+                if reads["header"] == 1:
+                    return share.header
+                return b"other-header"
+
+            @property
+            def nonce(self):
+                reads["nonce"] += 1
+                return share.nonce
+
+        verdict = verify_share(Live(), self.PARAMS)
+        self.assertTrue(verdict.valid, verdict.reason)
+        self.assertEqual(reads, {"header": 1, "nonce": 1})
+
+    def test_int_subclass_index_is_rejected_not_coerced(self):
+        share = self.share
+
+        class Lying(int):
+            """Integer subclass that hashes a different column."""
+
+            def to_bytes(self, *args, **kwargs):
+                return int.to_bytes(int(self) + 1, 4, "big")
+
+        forged = Share(
+            share.header, share.nonce,
+            tuple(Lying(j) for j in share.support),
+        )
+        verdict = verify_share(forged, self.PARAMS)
+        self.assertFalse(verdict.valid)
+        self.assertIn("not an integer", verdict.reason)
+        # A subclass carrying the genuine values must not verify either: the
+        # validated value must be a plain int, exactly as derive_selected_columns
+        # requires of every witness index.
+        self.assertFalse(verify_share(forged, self.PARAMS).valid)
+
+    def test_malformed_parameter_types_fail_closed(self):
+        share = self.share
+        cases = {
+            "n_columns_float": {"n_columns": 64.0},
+            "n_columns_fraction": {"n_columns": 64.5},
+            "n_columns_over_uint32": {"n_columns": 2**32 + 10},
+            "n_columns_bool": {"n_columns": True},
+            "w_max_float": {"w_max": 4.0},
+            "matched_bits_float": {"matched_bits": 10.0},
+            "syndrome_bits_float": {"syndrome_bits": 64.0},
+        }
+        for name, overrides in cases.items():
+            with self.subTest(case=name):
+                verdict = verify_share(share, self._doctored(**overrides))
+                self.assertFalse(verdict.valid)
+                self.assertIn("malformed", verdict.reason)
+
+
 if __name__ == "__main__":
     unittest.main()

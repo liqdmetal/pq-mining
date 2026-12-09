@@ -5,11 +5,13 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from pqmine.verifier import PoWParams, Share
+from pqmine.partial_isd import PartialISDParams, solve_and_verify
+from pqmine.verifier import PoWParams, Share, verify_share
 from pqmine.testnet import (
     Block,
     BlockHeader,
@@ -487,6 +489,111 @@ class DifficultyConsensusTests(unittest.TestCase):
         )
         forged = Block(forged_header, expected.nonce, expected.support)
         self.assertFalse(chain.add_block(forged))
+
+
+class ChainWalkConsensusTests(unittest.TestCase):
+    """validate_chain must hand validate_block the ancestry it accumulated.
+
+    validate_block applies the median-time-past rule from the validated
+    ancestors it is given. Without them it rejects a valid multi-block walk
+    because the recent ancestry is missing. These tests also isolate the
+    timestamp rule using otherwise valid proofs.
+    """
+
+    def setUp(self):
+        # Three mined blocks cross one retarget boundary after height two.
+        self.params = ChainParams(
+            pow=PoWParams(n_columns=32, syndrome_bits=32, w_max=4, matched_bits=8),
+            max_future_seconds=3600,
+            target_block_seconds=10,
+            retarget_interval=2,
+            max_retarget_step=4,
+            median_time_window=3,
+        )
+
+    def _mined_chain(self, timestamps):
+        chain = Chain(self.params, miner_id="alice")
+        for timestamp in timestamps:
+            block = mine_next_block(
+                chain, self.params, miner_id="alice", max_nonces=128,
+                timestamp=timestamp,
+            )
+            self.assertTrue(chain.add_block(block))
+        return chain
+
+    def test_multi_block_chain_with_retarget_boundary_validates(self):
+        chain = self._mined_chain((2, 4, 6))
+        blocks = chain.blocks
+        self.assertEqual([b.header.height for b in blocks], [0, 1, 2, 3])
+        # The parent-only view is insufficient past the first transition, which
+        # is exactly what validate_chain must supply.
+        self.assertTrue(validate_block(blocks[1], blocks[0], self.params))
+        self.assertTrue(validate_chain(blocks, self.params))
+
+    def _candidate_with_valid_pow(self, chain, timestamp):
+        tip = chain.tip
+        # These fixtures extend height three, away from a retarget boundary.
+        self.assertEqual(tip.header.height, 3)
+        header = BlockHeader(
+            version=1,
+            height=4,
+            previous_hash=tip.block_id,
+            timestamp=timestamp,
+            miner_id="alice",
+            matched_bits=tip.header.matched_bits,
+            profile_id=self.params.profile_id,
+        )
+        header_bytes = self.params.network.encode("ascii") + b"\x00" + header.canonical_bytes()
+        pow_params = replace(self.params.pow, matched_bits=header.matched_bits)
+        attack_params = PartialISDParams(
+            syndrome_bits=pow_params.syndrome_bits,
+            matched_bits=pow_params.matched_bits,
+            max_weight=pow_params.w_max,
+            max_candidates=128,
+        )
+        for nonce in range(128):
+            _, share = solve_and_verify(header_bytes, nonce, pow_params, attack_params)
+            if share is not None:
+                self.assertTrue(verify_share(share, pow_params).valid)
+                return Block(header, share.nonce, tuple(sorted(share.support)))
+        self.fail("bounded fixture could not find valid PoW")
+
+    def test_stale_timestamp_past_median_is_rejected_by_chain_walk(self):
+        chain = self._mined_chain((10, 20, 30))
+        blocks = list(chain.blocks)
+        stale = self._candidate_with_valid_pow(chain, 20)
+        self.assertFalse(validate_chain(blocks + [stale], self.params))
+
+    def test_timestamp_above_median_below_parent_is_accepted(self):
+        chain = self._mined_chain((10, 20, 30))
+        candidate = self._candidate_with_valid_pow(chain, 21)
+        self.assertLess(candidate.header.timestamp, chain.tip.header.timestamp)
+        self.assertTrue(validate_chain(list(chain.blocks) + [candidate], self.params))
+
+    def test_broken_linkage_is_rejected_by_chain_walk(self):
+        chain = self._mined_chain((2, 4, 6))
+        blocks = list(chain.blocks)
+        tipped = blocks[2]
+        mislinked = Block(
+            BlockHeader(
+                version=1,
+                height=tipped.header.height,
+                # Points at genesis while its height and proof come from the
+                # block on top of it: a different linkage, same payload.
+                previous_hash=blocks[0].block_id,
+                timestamp=tipped.header.timestamp,
+                miner_id=tipped.header.miner_id,
+                matched_bits=tipped.header.matched_bits,
+                profile_id=self.params.profile_id,
+            ),
+            nonce=tipped.nonce,
+            support=tipped.support,
+        )
+        self.assertNotEqual(mislinked.block_id, tipped.block_id)
+        # A valid proof bound to the wrong parent must not be reusable.
+        self.assertFalse(validate_chain(blocks[:2] + [mislinked], self.params))
+        # A truncated chain that skips a height is not a valid sequence either.
+        self.assertFalse(validate_chain(blocks[:1] + blocks[2:], self.params))
 
 
 class TestnetNodeTests(unittest.TestCase):
