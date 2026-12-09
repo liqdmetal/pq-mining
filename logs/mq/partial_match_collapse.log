@@ -1,0 +1,23 @@
+Partial-match retargeting collapse demonstration
+==================================================
+n=16, header=partial-collapse-demo, averaged over 10 systems
+
+  t (eqns)   avg solutions   log2(avg)    n-t     2^(n-t)
+----------------------------------------------------------------------
+        16             1.3        0.38      0           1
+        12            16.2        4.02      4          16
+         8           255.2        8.00      8         256
+         6          1022.0       10.00     10        1024
+         4          4092.8       12.00     12        4096
+
+Observation: average solutions ~ 2^(n-t) for random systems.
+This means partial-match retargeting reduces hardness from
+16 bits to t bits — a miner only needs to find one of 2^(n-t)
+solutions per nonce.
+
+Worse: underdetermined MQ (t << n) has subexponential/polynomial
+attacks (Kipnis–Patarin–Goubin, XL algorithm, crossbred).
+Once n > t²/2, the hardness collapses further.
+
+Conclusion: partial-match retargeting is INVALID for MQ PoW.
+Use hash-target retargeting instead (spec §2).

@@ -1,0 +1,11 @@
+FES = brute-force equivalence test
+=================================
+Algorithm: Gray-code FES vs simple brute-force (full evaluation per candidate)
+n=10, 1000 random systems
+header = fes-equiv-1000, nonces 0..999
+Cross-checked at n=12: 100/100 systems matched (0 mismatches)
+
+Total systems: 1000
+Mismatches: 0
+Result: PASS
+Time: 21.76s

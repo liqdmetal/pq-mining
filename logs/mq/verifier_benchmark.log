@@ -1,0 +1,14 @@
+Verifier microbenchmark (averaged, Python 3.13 single-threaded)
+============================================================
+header=verifier-benchmark-long, nonce=12345, x=0x1234
+Each row: N iterations, average time per verify
+Verification includes: SHAKE-256 system derivation (n polys),
+  system evaluation at x, SHA3-256 target check.
+
+n= 20  N=1000  avg=    84.8 us/verify  total=0.085s
+n= 32  N=1000  avg=   214.5 us/verify  total=0.215s
+n= 40  N= 500  avg=   355.6 us/verify  total=0.178s
+
+Notes:
+- Performed with Python 3.13, single-threaded.
+- C version would be significantly faster.

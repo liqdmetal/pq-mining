@@ -1,0 +1,146 @@
+[
+  {
+    "n": 16,
+    "header": "chitin-mq-golden-0",
+    "nonce": 0,
+    "poly0_bitcount": 66,
+    "num_solutions": 2,
+    "all_solutions": [
+      13202,
+      17381
+    ]
+  },
+  {
+    "n": 16,
+    "header": "chitin-mq-golden-1",
+    "nonce": 1,
+    "poly0_bitcount": 60,
+    "num_solutions": 1,
+    "all_solutions": [
+      1990
+    ]
+  },
+  {
+    "n": 16,
+    "header": "chitin-mq-golden-2",
+    "nonce": 42,
+    "poly0_bitcount": 69,
+    "num_solutions": 1,
+    "all_solutions": [
+      21519
+    ]
+  },
+  {
+    "n": 16,
+    "header": "chitin-mq-golden-3",
+    "nonce": 12345,
+    "poly0_bitcount": 75,
+    "num_solutions": 1,
+    "all_solutions": [
+      55166
+    ]
+  },
+  {
+    "n": 16,
+    "header": "chitin-mq-golden-4",
+    "nonce": 999999,
+    "poly0_bitcount": 78,
+    "num_solutions": 0,
+    "all_solutions": []
+  },
+  {
+    "n": 20,
+    "header": "chitin-mq-golden-0",
+    "nonce": 0,
+    "poly0_bitcount": 105,
+    "num_solutions": 1,
+    "solutions": [
+      424812
+    ]
+  },
+  {
+    "n": 20,
+    "header": "chitin-mq-golden-1",
+    "nonce": 1,
+    "poly0_bitcount": 107,
+    "num_solutions": 0,
+    "solutions": []
+  },
+  {
+    "n": 20,
+    "header": "chitin-mq-golden-2",
+    "nonce": 42,
+    "poly0_bitcount": 105,
+    "num_solutions": 1,
+    "solutions": [
+      392570
+    ]
+  },
+  {
+    "n": 20,
+    "header": "chitin-mq-golden-3",
+    "nonce": 12345,
+    "poly0_bitcount": 111,
+    "num_solutions": 1,
+    "solutions": [
+      821325
+    ]
+  },
+  {
+    "n": 20,
+    "header": "chitin-mq-golden-4",
+    "nonce": 999999,
+    "poly0_bitcount": 93,
+    "num_solutions": 0,
+    "solutions": []
+  },
+  {
+    "n": 24,
+    "header": "chitin-mq-golden-0",
+    "nonce": 0,
+    "poly0_bitcount": 150,
+    "num_solutions": 1,
+    "solutions": [
+      15747315
+    ]
+  },
+  {
+    "n": 24,
+    "header": "chitin-mq-golden-1",
+    "nonce": 1,
+    "poly0_bitcount": 140,
+    "num_solutions": 1,
+    "solutions": [
+      6629745
+    ]
+  },
+  {
+    "n": 24,
+    "header": "chitin-mq-golden-2",
+    "nonce": 42,
+    "poly0_bitcount": 164,
+    "num_solutions": 2,
+    "solutions": [
+      7096353,
+      16621169
+    ]
+  },
+  {
+    "n": 24,
+    "header": "chitin-mq-golden-3",
+    "nonce": 12345,
+    "poly0_bitcount": 149,
+    "num_solutions": 0,
+    "solutions": []
+  },
+  {
+    "n": 24,
+    "header": "chitin-mq-golden-4",
+    "nonce": 999999,
+    "poly0_bitcount": 144,
+    "num_solutions": 1,
+    "solutions": [
+      941829
+    ]
+  }
+]
