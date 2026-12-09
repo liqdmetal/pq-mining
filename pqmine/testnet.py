@@ -437,7 +437,16 @@ def validate_chain(blocks: Iterable[Block], params: ChainParams) -> bool:
     known = {sequence[0].block_id: sequence[0]}
     for previous, block in zip(sequence, sequence[1:]):
         expected = _expected_for_parent(previous, params, known)
-        if not validate_block(block, previous, params, difficulty_override=expected):
+        if not validate_block(
+            block,
+            previous,
+            params,
+            difficulty_override=expected,
+            # Pass the chain accumulated so far: validate_block applies the
+            # median-time-past rule from these validated ancestors, and the
+            # parent alone is not the recent-window set.
+            validation_blocks=known,
+        ):
             return False
         known[block.block_id] = block
     return True
