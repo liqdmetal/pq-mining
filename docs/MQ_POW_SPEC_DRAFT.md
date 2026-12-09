@@ -1,0 +1,103 @@
+# Chitin-MQ — a multivariate-quadratic PoW comparison profile (research draft v0.1)
+
+Author: research wing (Claude Code session), 2026-11-13. Research only. Nothing here is consensus,
+deployed, or a security claim.
+
+## 0. Why this exists
+
+Chitin-PoW v2 (`C:\REPOS\pq-mining`, `docs/POW_SPEC.md`) rests on bounded-weight partial syndrome
+decoding. Its weak point is the *attack model*, not the code: the 82.45-bit two-list MITM figure is an
+upper bound, and a structured bounded-weight attack could beat it. Chitin-MQ is a **control
+experiment**: a PoW whose per-attempt hardness is square MQ over GF(2), a problem with decades of
+solver literature (exhaustive search, crossbred, polynomial method). The goal is a side-by-side
+comparison, not a replacement decision.
+
+Geometric reading (the origin of the idea): each quadratic polynomial is a curved hypersurface in
+GF(2)^n; a valid share is a point where all n of them intersect. Chitin is the linear (hyperplane)
+version of the same picture.
+
+## 1. Why not "match t of m equations" (the obvious design) — rejected
+
+Retargeting by "satisfy the first t equations" makes the system **underdetermined** when t ≪ n.
+Underdetermined MQ over GF(2) gets polynomial-time or sharply cheaper attacks once n grows past
+~t²/2 (Kipnis–Patarin–Goubin; Thomae–Wolf). Partial-match retargeting therefore silently collapses
+hardness at low difficulty. Do not implement it except as a negative test documenting the collapse.
+
+## 2. Construction (square system + hash target)
+
+Parameters (consensus):
+
+```
+n         = number of variables = number of equations (square system); research range 28..48
+target    = 256-bit hash target, retargetable (fine-grained, like a hash PoW)
+```
+
+Instance per (header, nonce): m = n quadratic polynomials p_1..p_n over GF(2) in x_1..x_n.
+Each p_k has coefficient bits for monomials x_i·x_j (i<j), x_i, and a constant
+(over GF(2), x_i² = x_i, so squares fold into linear terms):
+`n(n-1)/2 + n + 1` bits per polynomial, expanded with SHAKE-256:
+
+```
+prefix   = len(header) [4B BE] || header || nonce [8B BE]       # same binding as Chitin verifier
+coeffs_k = SHAKE-256("CHITIN-MQ-P-V1" || prefix || n [2B BE] || k [2B BE])  -> ceil(bits/8) bytes
+```
+Bit order: little-endian within the stream; monomial order (i<j) lexicographic, then linear x_0..x_{n-1},
+then constant. Pin it in golden vectors.
+
+Share: `(header, nonce, x)` with x ∈ GF(2)^n packed as an n-bit integer.
+
+**Verifier accepts iff**
+1. header non-empty bytes; nonce uint64 (bool/float rejected — fail closed, no exceptions escape);
+   x an int in [0, 2^n).
+2. p_k(x) = 0 for every k = 1..n (instance re-derived from header+nonce, never supplied by miner).
+3. `SHA3-256("CHITIN-MQ-T-V1" || prefix || x [ceil(n/8)B BE]) < target`.
+
+Honest mining: pick nonce → solve the square system (expected ~1 solution, Poisson(1); ~37% of
+nonces have none) → test each solution against the hash target. Expected work ≈ (2^256/target) ×
+cost_solve(n). n fixes the indivisible unit of work; target gives 1-bit-granular retargeting.
+
+Verification cost: n polynomial evaluations ≈ n·(n²/2) AND/XOR bit ops; bitsliced, microseconds.
+
+## 3. Deliverables (implementation task)
+
+In `C:\REPOS\pq-mining` on a new local branch `research/chitin-mq` (commit locally, never push):
+
+1. `pqmine/mq/verifier.py` — the rule above; mirror the fail-closed style of `pqmine/verifier.py`.
+2. `pqmine/mq/instance.py` — `derive_system(header, nonce, n)`; polynomials as bitsets.
+3. `pqmine/mq/solve_ref.py` — pure-Python brute force for n ≤ 20 (correctness oracle).
+4. `cuda/mq_fes.c` (C, -O3) — fast exhaustive search with Gray-code enumeration
+   (Bouillaguet et al., "Fast Exhaustive Search for Polynomial Systems in F2", CHES 2010):
+   all solutions of a square system, n up to 48; cross-checked against solve_ref for n ≤ 20.
+   Stretch: `cuda/mq_fes.cu` GPU version (RTX 5080 on this box; respect the nvidia-smi idle gate
+   util<5% AND mem<3000 MiB before any bench).
+5. `pqmine/mq/attack_cost.py` — symbolic cost table per n: exhaustive/FES (~log2(n)·2^n bit ops),
+   crossbred (Joux–Vitse) estimate with cited formula or MQEstimator reference, polynomial-method
+   asymptotics (Lokshtanov et al. 2017; Dinur 2021) labelled as asymptotic/impractical, and Grover
+   (2^(n/2) oracle calls, labelled as a query model). Every formula cites its source; anything
+   unverified is labelled unverified.
+6. `tests/test_mq_*.py` — at least: golden vectors (n=16, 20, 24; 5 header/nonce pairs each, fixed
+   in `tests/mq_golden_vectors.json`), adversarial verifier tests (wrong nonce replay, x out of
+   range, bool/float/str inputs, empty header, solution of a *different* nonce's system, hash target
+   boundary off-by-one), FES≡brute-force equivalence, and the rejected partial-match design shown to
+   collapse at toy scale (§1) as a documented negative result.
+7. `docs/MQ_POW_COMPARISON.md` — side-by-side with Chitin v2 at the recommended profile:
+   verifier cost (measured µs), honest miner throughput CPU vs GPU (measured, with hardware named),
+   GPU/CPU ratio, best-known-attack margin over honest work, quantum query model, maturity of the
+   hardness literature, failure modes. Numbers first, tables over prose; every number backed by a
+   log/CSV in `logs/mq/`.
+
+## 4. Acceptance gates
+
+- `python -m pytest tests/ -q` green (existing Chitin tests untouched and still green).
+- FES output byte-identical to brute force on ≥ 1000 random systems, n ≤ 20.
+- Golden vectors reproduce from a clean checkout.
+- Comparison doc contains only measured or cited numbers; no "secure"/"quantum-proof" claims.
+- No change to Chitin consensus files (`pqmine/verifier.py`, `docs/POW_SPEC.md`, golden vectors).
+
+## 5. Open questions for the reviewer (argon)
+
+- Does the hash-target layer let a miner amortize: e.g. solve related systems for nonce, nonce+1
+  faster than independently? SHAKE re-derivation per nonce should prevent it — check.
+- Is n ≈ 40 (≈2^40 bit-op unit) the right granularity for a 10 blocks/s GHOSTDAG? Report time per
+  solve on the 5080 and on CPU.
+- GPU advantage for FES is expected to be large; quantify it against Chitin's measured 4.5–16×.

@@ -1,0 +1,21 @@
+=== C FES benchmarks (WSL gcc 15.2, -O3 -march=native) ===
+
+--- Equivalence tests (C FES self-consistency) ---
+  100/500 systems done (mismatches=0)
+  200/500 systems done (mismatches=0)
+  300/500 systems done (mismatches=0)
+  400/500 systems done (mismatches=0)
+  500/500 systems done (mismatches=0)
+C FES equivalence at n=12: 500 systems, 0 mismatches
+  100/200 systems done (mismatches=0)
+  200/200 systems done (mismatches=0)
+C FES equivalence at n=14: 200 systems, 0 mismatches
+  100/100 systems done (mismatches=0)
+C FES equivalence at n=16: 100 systems, 0 mismatches
+C FES equivalence at n=18: 50 systems, 0 mismatches
+C FES equivalence at n=20: 20 systems, 0 mismatches
+
+--- CPU benchmarks (single system each) ---
+n=20  solutions=1  time=0.2547 s  rate=4.12e+06 candidates/s
+n=24  solutions=0  time=4.4342 s  rate=3.78e+06 candidates/s
+n=28  solutions=1  time=81.8817 s  rate=3.28e+06 candidates/s

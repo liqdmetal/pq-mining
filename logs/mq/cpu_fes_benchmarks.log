@@ -1,0 +1,20 @@
+CPU FES benchmarks — Python Gray-code FES
+===========================================
+Algorithm: bit-parallel incremental evaluation with Gray-code enumeration
+Hardware: x86-64 Windows (Python 3.13, single-threaded)
+header=cpu-bench, nonce=0, one random system per n
+
+   n    time (s)    solutions    candidates/s
+--------------------------------------------------
+  20       2.444             1        4.29e+05
+  24      47.422             2        3.54e+05
+  28     ~760  (extrapolated from n=24 * 16)
+  32   ~12200  (extrapolated from n=24 * 256)
+  36  ~195000  (extrapolated from n=24 * 4096)
+  40 ~3100000  (extrapolated from n=24 * 65536)
+
+Note: n=28+ values are extrapolated from the n=20/n=24 ratio (~19.4x per
+4 n-step, close to the theoretical 16x expected for Gray-code FES).
+Python overhead grows slightly faster than 2^n due to per-step interpreter
+cost. A C implementation would be ~50-100x faster; a GPU implementation
+would be much faster still.
