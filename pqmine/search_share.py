@@ -47,10 +47,54 @@ class ReferenceSearchResult:
     selected_weight: int
     seconds: float
     stop_reason: str = "nonce_budget"
+    # ``w_max`` versus the walk's observed weight tail (POW_SPEC §9 open item 2).
+    #
+    # MEASURED 2026-12-10 on the default profile (512 columns, 256 syndrome
+    # bits, w_max=32, t=164) with steps=128 so the selector actually spreads:
+    # 200 nonces gave mean 32.06, MIN 20, MAX 49 -- so 43.3% of walks exceeded
+    # w_max and were refused. With steps == target_weight the selector pins
+    # every walk at exactly the target and the tail is invisible (200/200 read
+    # 32), which is why the spread has to be forced to measure it.
+    #
+    # The receipt used to publish only ``selected_weight``: the weight of the
+    # LAST nonce tested. On the run above it read 28 while the true maximum was
+    # 49. Worse, the two ways a search finds nothing produced an IDENTICAL
+    # receipt -- "every walk refused by the cap" (structural: retrying cannot
+    # reach a share, the parameters are wrong) and "every walk admissible, none
+    # matched" (ordinary difficulty: more nonces would help). Those two want
+    # opposite next actions, so the result now carries the tail and says which.
+    max_weight_seen: int = 0
+    walks_over_w_max: int = 0
+    nonces_admissible: int = 0
 
     @property
     def found(self) -> bool:
         return self.share is not None and self.verdict is not None and self.verdict.valid
+
+    @property
+    def no_share_basis(self) -> str:
+        """WHY no share came back. Four states, never collapsed into "not found".
+
+        found                       a share was returned and self-verified
+        no_nonce_was_tested         cancelled / deadline / nonce space ran out
+                                    before a single walk completed. This is
+                                    evidence of NOTHING; it is neither the cap
+                                    nor difficulty.
+        every_walk_over_w_max       at least one walk ran and NONE was admissible,
+                                    so no amount of extra nonces reaches a
+                                    share. Structural: fix target_weight or
+                                    w_max, do not retry.
+        admissible_but_no_match     at least one admissible walk, none matched.
+                                    Ordinary difficulty: more nonces, or lower
+                                    matched_bits.
+        """
+        if self.found:
+            return "found"
+        if self.nonces_tested == 0:
+            return "no_nonce_was_tested"
+        if self.nonces_admissible == 0:
+            return "every_walk_over_w_max"
+        return "admissible_but_no_match"
 
     def summary(self) -> dict:
         return {
@@ -58,6 +102,10 @@ class ReferenceSearchResult:
             "nonces_tested": self.nonces_tested,
             "steps_per_nonce": self.steps_per_nonce,
             "selected_weight": self.selected_weight,
+            "max_weight_seen": self.max_weight_seen,
+            "walks_over_w_max": self.walks_over_w_max,
+            "nonces_admissible": self.nonces_admissible,
+            "no_share_basis": self.no_share_basis,
             "seconds": round(self.seconds, 6),
             "stop_reason": self.stop_reason,
             "verdict": self.verdict.reason if self.verdict else "not found",
@@ -161,6 +209,9 @@ def search_reference(
     started = time.perf_counter()
     last_weight = 0
     nonces_tested = 0
+    max_weight_seen = 0
+    walks_over_w_max = 0
+    nonces_admissible = 0
     stopped = "nonce_budget"
     for offset in range(max_nonces):
         reason = stop_reason()
@@ -180,6 +231,16 @@ def search_reference(
             stopped = str(exc)
             break
         nonces_tested += 1  # counts completed nonce attempts, not interrupted ones
+        # The tail, accumulated over the whole run. `last_weight` alone is the
+        # weight of the FINAL nonce -- measured 2026-12-10 it read 28 on a run
+        # whose true maximum was 49 -- so it cannot answer POW_SPEC section 9's
+        # w_max-versus-tail question and it cannot say why nothing was found.
+        if last_weight > max_weight_seen:
+            max_weight_seen = last_weight
+        if last_weight > pow_params.w_max:
+            walks_over_w_max += 1
+        else:
+            nonces_admissible += 1
         if share is not None:
             verdict = verify_share(share, pow_params)
             return ReferenceSearchResult(
@@ -190,6 +251,9 @@ def search_reference(
                 selected_weight=last_weight,
                 seconds=time.perf_counter() - started,
                 stop_reason="found",
+                max_weight_seen=max_weight_seen,
+                walks_over_w_max=walks_over_w_max,
+                nonces_admissible=nonces_admissible,
             )
     return ReferenceSearchResult(
         share=None,
@@ -199,6 +263,9 @@ def search_reference(
         selected_weight=last_weight,
         seconds=time.perf_counter() - started,
         stop_reason=stopped,
+        max_weight_seen=max_weight_seen,
+        walks_over_w_max=walks_over_w_max,
+        nonces_admissible=nonces_admissible,
     )
 
 
