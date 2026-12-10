@@ -131,7 +131,7 @@ class TestPartialMatchCollapse:
                 total += _count_partial_solutions_fes(header, nonce, n, t)
             avg_counts[t] = total / num_systems
 
-        with open(log_path, "w") as f:
+        with open(log_path, "w", encoding="utf-8") as f:
             f.write("Partial-match retargeting collapse demonstration\n")
             f.write("==================================================\n")
             f.write(f"n={n}, header={header.decode()}, averaged over {num_systems} systems\n\n")

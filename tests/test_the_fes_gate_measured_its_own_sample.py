@@ -137,7 +137,11 @@ def test_the_current_gate_rewrites_the_log_rather_than_reusing_it(current_test):
     i = current_test.find("class TestFES1000Systems:")
     j = current_test.find("class TestCFESBinary:", i)
     body = current_test[i:j]
-    assert 'with open(log_path, "w")' in body, body[:400]
+    # Assert the CONDITION the gate needs: a write-open that NAMES its
+    # encoding. The bare literal was satisfied by a writer whose bytes follow
+    # the platform locale -- measured, the committed artifact came back cp1252
+    # on a box where the same code emits UTF-8.
+    assert 'with open(log_path, "w", encoding="utf-8")' in body, body[:400]
     # Assert the CONDITION, not the word. The explanatory comment inside that
     # test quotes `os.path.exists(log_path)` verbatim, so a bare substring check
     # fails on prose rather than on behaviour -- measured, it did. The gate is

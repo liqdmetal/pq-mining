@@ -128,7 +128,7 @@ class TestFES1000Systems:
         # Now all `total` systems are always evaluated (measured 18.5s at
         # n=10) and the log is rewritten from that run, deterministically, so
         # it cannot drift from the assertion again.
-        with open(log_path, "w") as logf:
+        with open(log_path, "w", encoding="utf-8") as logf:
             logf.write("FES = brute-force equivalence test\n")
             logf.write("=================================\n")
             logf.write("n=10, %d random systems\n" % total)
