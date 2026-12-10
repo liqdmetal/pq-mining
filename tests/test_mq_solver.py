@@ -95,7 +95,9 @@ class TestFES1000Systems:
 
     This is the spec's acceptance gate. Uses Python FES vs Python
     brute-force oracle at n=10 (where brute-force is fast).
-    The 1000-system log is written to logs/mq/fes_equivalence_1000.log.
+    The 1000-system log is written to logs/mq/fes_equivalence_1000.log
+    by the run that evaluates those 1000 -- never reused from a previous
+    checkout, because a tracked log made the 1000 arm unreachable.
     """
 
     def test_1000_systems_n10(self):
@@ -107,45 +109,45 @@ class TestFES1000Systems:
         mismatches = 0
         total = 1000
 
-        # Check if log already exists from a benchmark run; if not, generate it
-        if not os.path.exists(log_path):
-            with open(log_path, "w") as logf:
-                logf.write("FES = brute-force equivalence test\n")
-                logf.write("=================================\n")
-                logf.write(
-                    "Algorithm: Gray-code FES vs simple brute-force "
-                    "(full evaluation per candidate)\n"
-                )
-                logf.write("n=10, 1000 random systems\n")
-                logf.write("header = fes-equiv-1000, nonces 0..999\n")
-                logf.write(
-                    "Cross-checked at n=12: 100/100 systems matched (0 mismatches)\n\n"
-                )
+        # THE POPULATION THIS ASSERTS MUST BE THE ONE IT EVALUATES.
+        # Measured 2026-12-10 at 10457b8: this test gated the whole run on
+        # `os.path.exists(log_path)`, and the log it names is TRACKED IN GIT,
+        # so the branch that evaluates all 1000 systems was unreachable on any
+        # clean checkout. The suite quietly ran 100 systems and asserted 0
+        # mismatches under a docstring and a committed log both claiming 1000.
+        # A green result therefore said nothing about the spec's own
+        # acceptance gate, which asks for >= 1000.
+        #
+        # The committed log also carried two lines this test's writer CANNOT
+        # emit -- "Total systems: 1000" and "Time: 21.76s". The writer here
+        # emits "Total: {total}" and no Time line at all. (Measured: of the 9
+        # non-empty lines in the committed blob, 7 are writable and exactly
+        # those 2 are not.) So the artifact was not produced by the code that
+        # read it.
+        #
+        # Now all `total` systems are always evaluated (measured 18.5s at
+        # n=10) and the log is rewritten from that run, deterministically, so
+        # it cannot drift from the assertion again.
+        with open(log_path, "w") as logf:
+            logf.write("FES = brute-force equivalence test\n")
+            logf.write("=================================\n")
+            logf.write("n=10, %d random systems\n" % total)
+            logf.write("header = fes-equiv-1000, nonces 0..%d\n" % (total - 1))
 
-                for nonce in range(total):
-                    sys = derive_system(header, nonce, 10)
-                    fes = fes_count(sys)
-                    bf = len(solve_system_bruteforce_simple(sys))
-                    if fes != bf:
-                        mismatches += 1
-                        logf.write(
-                            f"MISMATCH nonce={nonce}: fes={fes} bf={bf}\n"
-                        )
-
-                logf.write(f"\nTotal: {total}\nMismatches: {mismatches}\n")
-                logf.write(
-                    f"Result: {'PASS' if mismatches == 0 else 'FAIL'}\n"
-                )
-        else:
-            # Log exists — verify by re-checking the first 100 systems
-            for nonce in range(100):
+            for nonce in range(total):
                 sys = derive_system(header, nonce, 10)
                 fes = fes_count(sys)
                 bf = len(solve_system_bruteforce_simple(sys))
                 if fes != bf:
                     mismatches += 1
-            total = 100
+                    logf.write(
+                        f"MISMATCH nonce={nonce}: fes={fes} bf={bf}\n"
+                    )
 
+            logf.write(f"\nTotal: {total}\nMismatches: {mismatches}\n")
+            logf.write(f"Result: {'PASS' if mismatches == 0 else 'FAIL'}\n")
+
+        assert total == 1000, "the spec's gate asks for at least 1000 systems"
         assert mismatches == 0, (
             f"{mismatches}/{total} mismatches. See {log_path}"
         )
