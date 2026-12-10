@@ -383,19 +383,121 @@ def certify_mitm_attack(
     )
 
 
-def verify_mitm_certificate(certificate: MITMCertificate) -> bool:
-    """Independently verify a full-sweep MITM accounting certificate."""
-    expected = certify_mitm_attack(
-        certificate.n,
-        certificate.syndrome_bits,
-        certificate.max_weight,
-        certificate.matched_bits,
+def _mitm_work_at(
+    n: int, matched_bits: int, split_index: int, total_weight: int,
+    left_weight: int,
+) -> tuple[float, float, float, float]:
+    """Recompute one construction's list sizes and work from its own shape.
+
+    Deliberately NOT written in terms of ``mitm_attack_work``: the whole point of
+    the verifier is that it does not consult the producer.
+    """
+    left_size = split_index
+    right_size = n - split_index
+    right_weight = total_weight - left_weight
+    left_bits = log2_binom(left_size, left_weight)
+    right_bits = log2_binom(right_size, right_weight)
+    work_bits = max(
+        max(left_bits, right_bits),
+        matched_bits - min(left_bits, right_bits),
     )
-    if expected.split_count != certificate.split_count:
+    excess = left_bits + right_bits - matched_bits
+    return left_bits, right_bits, work_bits, excess
+
+
+def verify_mitm_certificate(certificate: MITMCertificate) -> bool:
+    """Verify a full-sweep MITM accounting certificate, trusting no producer.
+
+    THE OLD VERIFIER CALLED ITS OWN PRODUCER. It re-ran ``certify_mitm_attack``
+    and compared the result to the certificate, so it could only ever confirm
+    that the producer is deterministic -- not that it is right. Measured at HEAD
+    ``88bf6e8`` by swapping in a producer that performs no sweep at all:
+
+        true certificate : work_bits 82.446094  split 215  weight 32 (17/15)
+        lazy certificate : work_bits 164.000000  split 256  weight 32 (16/16)
+        verify(lazy)     -> True
+
+    A claim just short of DOUBLE the true work verified as a genuine certificate,
+    because the verifier re-derived it through the same lie. A producer that is
+    merely wrong therefore certified itself, and the certificate's whole purpose
+    -- that the reported construction was MINIMISED over every split and every
+    accepted weight -- was unproven by it.
+
+    This now recomputes the sweep here, from ``log2_binom`` only, and checks
+    three things the old version did not check at all:
+
+      1. the certificate's own counts are the full sweep (n-1 splits, w_max
+         weights), so a partial sweep cannot present as a full one;
+      2. the claimed attack is INTERNALLY consistent -- its listed list sizes,
+         work and expected excess must follow from its own split and weights;
+      3. its ``work_bits`` is the MINIMUM over the recomputed sweep, which is the
+         claim the certificate actually makes.
+
+    Limit, stated rather than hidden: this shares ``log2_binom`` with the
+    producer. An error inside that one arithmetic helper would move both. What
+    it no longer shares is the SEARCH -- its cheapness, its coverage, or its
+    willingness to return a construction it did not examine.
+    """
+    try:
+        _validate(
+            certificate.n, certificate.syndrome_bits,
+            certificate.max_weight, certificate.matched_bits,
+        )
+    except BoundedWorkError:
         return False
-    if expected.weight_count != certificate.weight_count:
+
+    if certificate.split_count != certificate.n - 1:
         return False
-    return expected.attack == certificate.attack
+    if certificate.weight_count != certificate.max_weight:
+        return False
+
+    attack = certificate.attack
+    n = certificate.n
+    matched_bits = certificate.matched_bits
+    if not (0 < attack.split_index < n):
+        return False
+    if not (1 <= attack.target_weight <= certificate.max_weight):
+        return False
+    if attack.left_weight + attack.right_weight != attack.target_weight:
+        return False
+    if not (0 <= attack.left_weight <= attack.split_index):
+        return False
+    if not (0 <= attack.right_weight <= n - attack.split_index):
+        return False
+
+    left_bits, right_bits, work_bits, excess = _mitm_work_at(
+        n, matched_bits, attack.split_index, attack.target_weight,
+        attack.left_weight,
+    )
+
+    tolerance = 1e-9
+    for stated, recomputed in (
+        (attack.left_list_bits, left_bits),
+        (attack.right_list_bits, right_bits),
+        (attack.work_bits, work_bits),
+        (attack.expected_pair_excess_bits, excess),
+    ):
+        if not math.isclose(stated, recomputed, abs_tol=tolerance):
+            return False
+
+    best_work = math.inf
+    for cut in range(1, n):
+        left_size = cut
+        right_size = n - cut
+        for total_weight in range(1, certificate.max_weight + 1):
+            left_min = max(0, total_weight - right_size)
+            left_max = min(left_size, total_weight)
+            for left_weight in range(left_min, left_max + 1):
+                _, _, candidate_work, _ = _mitm_work_at(
+                    n, matched_bits, cut, total_weight, left_weight,
+                )
+                if candidate_work < best_work:
+                    best_work = candidate_work
+
+    if not math.isfinite(best_work):
+        return False
+    return math.isclose(work_bits, best_work, abs_tol=tolerance)
+
 
 
 def log2_expected_bounded_solutions(n: int, syndrome_bits: int,
