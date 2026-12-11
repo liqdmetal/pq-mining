@@ -4,13 +4,20 @@ A system of n quadratic polynomials over GF(2) in n variables is expanded
 from SHAKE-256 with the same instance-binding prefix as the Chitin
 verifier (len(header) [4B BE] || header || nonce [8B BE]).
 
-Each polynomial p_k has coefficient bits for:
-  - n*(n-1)/2 quadratic monomials x_i*x_j (i < j), lexicographic order
-  - n linear monomials x_0 .. x_{n-1}
-  - 1 constant term
-Total bits per polynomial: n*(n-1)/2 + n + 1 = n*(n+1)/2 + 1
+Each polynomial p_k is one bit vector of n*(n-1)/2 + n + 1 = n*(n+1)/2 + 1 bits,
+expanded from the SHAKE-256 byte stream. Both the stream and the stored bitmask
+index those bits the same way, ascending:
 
-Bit order: little-endian within the SHAKE-256 byte stream.
+Bit order: little-endian within the SHAKE-256 byte stream, counted from bit 0;
+The three coefficient groups occupy, in ascending bit order:
+
+  bit 0            the constant term
+  bits 1 .. n      the linear monomials x_0 .. x_{n-1}
+  bits n+1 .. end  the quadratic monomials x_i*x_j with i < j, lexicographic order
+
+The order is not arbitrary documentation: it is what derive_system, the evaluator in
+this file and cuda/mq_fes.c all read, and tests/mq_golden_vectors.json pins the result.
+See docs/MQ_POW_SPEC_DRAFT.md and the layout pin under tests/.
 """
 
 from __future__ import annotations

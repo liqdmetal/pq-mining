@@ -41,8 +41,12 @@ Each p_k has coefficient bits for monomials x_i·x_j (i<j), x_i, and a constant
 prefix   = len(header) [4B BE] || header || nonce [8B BE]       # same binding as Chitin verifier
 coeffs_k = SHAKE-256("CHITIN-MQ-P-V1" || prefix || n [2B BE] || k [2B BE])  -> ceil(bits/8) bytes
 ```
-Bit order: little-endian within the stream; monomial order (i<j) lexicographic, then linear x_0..x_{n-1},
-then constant. Pin it in golden vectors.
+Bit order: little-endian within the stream, counted from bit 0. The three coefficient
+groups occupy, in ascending bit order: the constant term (bit 0), then the linear terms
+x_0..x_{n-1} (bits 1..n), then the quadratic monomials x_i*x_j with i<j in lexicographic
+order (bits n+1..n(n+1)/2). Pin it in golden vectors;
+`tests/test_the_coefficient_layout_is_stated_in_the_order_the_code_reads_it.py` derives
+this layout from the code by value and reddens if this sentence moves.
 
 Share: `(header, nonce, x)` with x ∈ GF(2)^n packed as an n-bit integer.
 
