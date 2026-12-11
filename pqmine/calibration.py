@@ -206,7 +206,34 @@ class Calibration:
 
     @property
     def log2_solutions(self) -> float:
-        return log2_expected_solutions(self.n, self.k, self.w, self.matched_bits)
+        """log2 expected ACCEPTED supports, weights ``1..w``.
+
+        THIS IS THE BOUNDED LANGUAGE, and it has to be: the verifier accepts
+        every support weight from 1 through ``w_max`` (POW_SPEC section 4 rule 2),
+        so the satisfiability of an instance is the SUM of those support volumes,
+        not the ``w``-exact term. Before 2026-12-12 this property and
+        :func:`max_matched_bits` both used the exact-weight volume, which made
+        this module disagree with ``bounded_work`` about the published
+        satisfiability cap: at n=512, k=256, w_max=32 this returned a cap of
+        164 while POW_SPEC section 5 publishes 165 and ``bounded_work``
+        (which ``testnet`` gates retargets on) computes 165. Measured delta
+        0.099079 bits -- exactly ``log2 C(512,32)`` vs
+        ``log2 sum_(w<=32) C(512,w)``.
+        """
+        return log2_expected_bounded_solutions(
+            self.n, self.k, self.w, self.matched_bits,
+        )
+
+    @property
+    def satisfiability_basis(self) -> str:
+        """Which support language ``log2_solutions`` counts, stated on the record.
+
+        A satisfiability figure whose basis is unstated reads as the exact-weight
+        quantity to anyone who takes ``w`` as the code's weight, and the two
+        differ by 0.0991 bits here -- enough to move the published cap by one
+        retarget step.
+        """
+        return f"bounded weights 1..{self.w} (the language the verifier accepts)"
 
     @property
     def satisfiable(self) -> float:
@@ -237,6 +264,10 @@ class Calibration:
             "matched_syndrome_bits": self.matched_bits,
             "of_available": self.n - self.k,
             "log2_expected_solutions": round(self.log2_solutions, 2),
+            "satisfiability_basis": self.satisfiability_basis,
+            "log2_expected_solutions_exact_weight": round(
+                log2_expected_solutions(self.n, self.k, self.w, self.matched_bits), 2,
+            ),
             "satisfiable_probability": round(self.satisfiable, 4),
             "meets_surplus": self.log2_solutions >= self.surplus_bits,
             "work_bits": {
@@ -251,8 +282,19 @@ class Calibration:
 
 def max_matched_bits(n: int, k: int, w: int, surplus_bits: float = 4.0) -> int:
     """Hardest retarget that keeps the instance satisfiable with the
-    required surplus. The retarget must never exceed this."""
-    ceiling = int(math.floor(log2_binom(n, w) - surplus_bits))
+    required surplus. The retarget must never exceed this.
+
+    The population is the BOUNDED support language (weights ``1..w``), because
+    that is what the consensus verifier accepts (POW_SPEC section 4 rule 2).
+    Using the ``w``-exact term instead published a cap one step too low: at
+    n=512, k=256, w=32 it returned 164 while POW_SPEC section 5 -- which names
+    this module for difficulty -- publishes 165, and ``bounded_work``, which
+    ``testnet`` gates retargets on, computes 165. Two implementations of one
+    published number must agree, so this one now computes the spec's quantity.
+    """
+    ceiling = int(math.floor(
+        log2_expected_bounded_solutions(n, k, w, 0) - surplus_bits
+    ))
     return max(0, min(n - k, ceiling))
 
 
