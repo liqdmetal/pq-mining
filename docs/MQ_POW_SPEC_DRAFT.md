@@ -60,6 +60,14 @@ Honest mining: pick nonce → solve the square system (expected ~1 solution, Poi
 nonces have none) → test each solution against the hash target. Expected work ≈ (2^256/target) ×
 cost_solve(n). n fixes the indivisible unit of work; target gives 1-bit-granular retargeting.
 
+Both parenthesised numbers are MEASURED, not assumed. Over 400 consecutive nonces at n=12 with
+the reference solver (`pqmine/mq/solve_ref.py`): 150 nonces had no solution = **37.50%**
+(Poisson(1) predicts 36.79%), mean **0.9450** solutions (predicts 1.000), histogram
+`0:150 1:156 2:69 3:17 4:7 5:1`. At n=16 over 80 nonces: 35.0% empty, mean 1.0750. So the
+expected number of SOLVES per accepted share is `1/(1-p0) ≈ 1.59`, not 1.
+`tests/test_the_miner_cost_claims_are_measured_not_asserted.py` re-derives these and reddens if
+the distribution moves.
+
 Verification cost: n polynomial evaluations ≈ n·(n²/2) AND/XOR bit ops; bitsliced, microseconds.
 
 ## 3. Deliverables (implementation task)
@@ -101,7 +109,16 @@ In `C:\REPOS\pq-mining` on a new local branch `research/chitin-mq` (commit local
 ## 5. Open questions for the reviewer (argon)
 
 - Does the hash-target layer let a miner amortize: e.g. solve related systems for nonce, nonce+1
-  faster than independently? SHAKE re-derivation per nonce should prevent it — check.
+  faster than independently? **Answered for the shared-instance question, and only that one.**
+  MEASURED 2026-12-12 over 200 adjacent-nonce pairs at n=12 and 200 at n=16: coefficient-bit
+  agreement 49.913% / 49.943% (independent = 50%), **0 of 4,800 and 0 of 3,200 polynomials
+  bit-identical**, and 0 shared solutions over 100 pairs at each size. SHAKE re-derivation per
+  nonce means a miner is never handed a *related* system, so there is no shared coefficient set
+  to reuse and the "solve nonce+1 from nonce" shortcut this question worried about does not
+  exist. It does NOT prove that no algorithm amortizes two independent MQ instances — that is a
+  statement about the state of the art, not about this derivation — and this doc does not make
+  it. Control: a nonce-blind derivation (the defect shape) measures 100% agreement and shares
+  every solution. Pinned by `test_adjacent_nonces_share_no_instance_structure` in the same file.
 - Is n ≈ 40 (≈2^40 bit-op unit) the right granularity for a 10 blocks/s GHOSTDAG? Report time per
   solve on the 5080 and on CPU.
 - GPU advantage for FES is expected to be large; quantify it against Chitin's measured 4.5–16×.
