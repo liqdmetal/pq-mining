@@ -56,6 +56,20 @@ Share: `(header, nonce, x)` with x ∈ GF(2)^n packed as an n-bit integer.
 2. p_k(x) = 0 for every k = 1..n (instance re-derived from header+nonce, never supplied by miner).
 3. `SHA3-256("CHITIN-MQ-T-V1" || prefix || x [ceil(n/8)B BE]) < target`.
 
+**The target hash is not domain-separated by `n`.** `n` enters this hash only as the
+width `ceil(n/8)` of the packed `x`, never as its own field, so two profile sizes in
+the same width group hash identically for the same `x`: MEASURED 2026-12-13, `n=12`
+and `n=16` (2 bytes) give `cfdc3f17de8178f6...`, and `n=28` and `n=32` (4 bytes) give
+`91479beed1245321bb...`, both for the same header/nonce/`x`. This is intended, and
+it is not a way to reuse work, because the equations a miner must solve ARE `n`-bound:
+the coefficient expansion puts `n` in its seed bytes, so an `n=28` solution does not
+satisfy an `n=32` system. State the two surfaces apart -- the retargeting hash binds
+the width, the instance binds `n` -- because a reader who assumes the hash carries `n`
+will misread what the difficulty knob is anchored to. Pinned by
+`tests/test_the_target_hash_construction_is_pinned_by_value.py`, whose golden digests
+come from an independent re-implementation of this sentence rather than from the
+function under test.
+
 Honest mining: pick nonce → solve the square system (expected ~1 solution, Poisson(1); ~37% of
 nonces have none) → test each solution against the hash target. Expected work ≈ (2^256/target) ×
 cost_solve(n). n fixes the indivisible unit of work; target gives 1-bit-granular retargeting.
