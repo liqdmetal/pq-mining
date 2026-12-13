@@ -36,6 +36,16 @@ Source: `logs/mq/c_fes_benchmarks_r3.log`
 of systems a miner must solve before finding one whose solution hash has t leading
 zeros is 2^t. So total honest work per block = solve_cost(n) x 2^t.
 
+The factor is measured, not assumed, and it is NOT exactly 2^t: a run returns **0.9450**
+solutions on average (400 nonces at n=12), so a run yields that many candidates and the runs
+per accepted share is **1/0.9450 = 1.0582**. At 4-sigma this sample cannot separate that
+from 1 -- the sample variance of the printed histogram is 0.914, so the standard error of the
+mean is 0.048 and the factor is 1.058 +/- 0.054 -- which
+is why the table states `2^t` and this note states the 5.8% bound instead of folding an
+unmeasured constant into a column. `1/(1-p0)`, the constant the spec used to state, is wrong
+here for the same reason: it assumes at most one solution per run while 23.5% of nonces
+return two or more, and the miner tests every one.
+
 **Equivalence verified:** derivative-table FES matches naive evaluation on 1150
 systems across n=12..20 (0 mismatches). See `logs/mq/c_fes_equivalence_r2.log`.
 

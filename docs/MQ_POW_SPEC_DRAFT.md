@@ -63,8 +63,17 @@ cost_solve(n). n fixes the indivisible unit of work; target gives 1-bit-granular
 Both parenthesised numbers are MEASURED, not assumed. Over 400 consecutive nonces at n=12 with
 the reference solver (`pqmine/mq/solve_ref.py`): 150 nonces had no solution = **37.50%**
 (Poisson(1) predicts 36.79%), mean **0.9450** solutions (predicts 1.000), histogram
-`0:150 1:156 2:69 3:17 4:7 5:1`. At n=16 over 80 nonces: 35.0% empty, mean 1.0750. So the
-expected number of SOLVES per accepted share is `1/(1-p0) ≈ 1.59`, not 1.
+`0:150 1:156 2:69 3:17 4:7 5:1`. At n=16 over 80 nonces: 35.0% empty, mean 1.0750.
+
+So the number of solver RUNS per accepted share is `1/mean`, not `1/(1-p0)`: **1.0582** at
+n=12 (mean 0.9450) and **0.9302** at n=16 (mean 1.0750). `1/(1-p0)` is the right constant
+only if a run returns at most one solution, and the histogram two lines above this sentence
+contradicts that: **94 of 400 nonces (23.5%) return two or more**, and the miner tests EVERY
+solution a run returns, so a run that yields two candidates has already bought two shares'
+worth of trials. The `1.59` this paragraph used to state was not what its own inputs give
+either -- p0 = 150/400 = 0.375, so `1/(1-p0)` = **1.6**, and 1.59 comes from rounding p0 to
+0.37 first. Both the formula and its arithmetic were wrong, and the printed histogram was
+the disproof of both.
 `tests/test_the_miner_cost_claims_are_measured_not_asserted.py` re-derives these and reddens if
 the distribution moves.
 
