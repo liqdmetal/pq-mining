@@ -110,7 +110,7 @@ matched_bits=8
 ```
 
 Those parameters are for a quick local chain only. They are not comparable to
-the candidate profile (`n=512`, `w_max=60`, `t=256`) and must not be used as a
+the candidate profile (`n=2304`, `w_max=60`, `t=392`) and must not be used as a
 security result.
 
 The candidate profile can be inspected without mining:
