@@ -29,6 +29,14 @@ Parameters (consensus):
 
 ```
 n         = number of variables = number of equations (square system); research range 28..48
+envelope  = 2..128 -- the n the code ACCEPTS. This is NOT the research range and it is
+            the WIDER of the two: 28..48 is the span the parameters were chosen to be
+            measured over, 2..128 is the span consensus must agree on before it can
+            refuse a share at all. A reader who takes the research range for the
+            envelope will refuse systems the chain accepts and accept none it does.
+            Enforced in three places (`MQParams.__post_init__`,
+            `_params_are_canonical`, `derive_system`), pinned by
+            `tests/test_the_consensus_n_envelope_is_pinned_by_value.py`.
 target    = 256-bit hash target, retargetable (fine-grained, like a hash PoW)
 ```
 
