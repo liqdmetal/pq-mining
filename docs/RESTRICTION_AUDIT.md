@@ -55,5 +55,5 @@ shared path suffix    0
   estimate deliberately ignores that restriction, so it may overstate
   hardness.
 - The only published work figure remains the simple bounded two-list MITM
-  estimate: **83.06-bit upper bound** at `t=164`; no certified security level
+  estimate: **82.446-bit upper bound** at `t=164`; no certified security level
   is claimed.

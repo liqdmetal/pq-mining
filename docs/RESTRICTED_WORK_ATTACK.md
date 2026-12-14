@@ -95,8 +95,10 @@ permitted for the production-sized parameters on this workstation.
 - The walk's observed admissibility rate is about **57.8%** in this bounded
   sample, so the `w_max=32` cap rejects a substantial tail of its outputs.
 - The simple walk scan is not the current best modeled attack at `t=164`.
-- The generic MITM result remains an **83.06-bit attack upper bound on any
+- The generic MITM result remains an **82.446-bit attack upper bound on any
   security claim**, because the consensus verifier accepts arbitrary bounded
-  supports.
+  supports. This is the swept two-list optimum, the same figure the `canonical
+  two-list baseline` block above states; the 83.06-bit midpoint-only figure it
+  replaced was superseded by that sweep and must not be quoted as the bound.
 - A better generic bounded-weight, partial-syndrome, quantum, or
   walk-structure attack may be faster. No certified security level is claimed.
