@@ -44,7 +44,9 @@ mining or synthetic high-difficulty valid witness is used.
 
 Reference search supports an absolute monotonic `deadline`, cooperative
 `cancelled` callback, arena/column/step limits and a collision-retry budget.
-Its `stop_reason` distinguishes success, nonce exhaustion, cancellation,
-deadline and retry exhaustion. Interrupted work is inconclusive. Cancellation
+Its `stop_reason` distinguishes success (`found`), the nonce budget running
+out (`nonce_budget`), nonce space exhaustion (`nonce_space`), cancellation
+(`cancelled`), deadline (`deadline`) and retry exhaustion (`collision_budget`).
+Interrupted work is inconclusive. Cancellation
 is checked between setup phases and every 64 walk steps; a single bounded
 SHAKE/allocation operation is not preempted.
