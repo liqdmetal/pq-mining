@@ -124,5 +124,53 @@ class ConsensusCorpusTests(unittest.TestCase):
                     PoWParams(**{key: value})
 
 
+    def test_bounded_derivation_counts_and_the_support_envelope(self):
+        """The doc's "bounded derivation counts" for derive_selected_columns.
+
+        Bounded means two things, both measured here: the helper refuses a
+        support longer than w_max before deriving anything, and it runs ONE
+        SHAKE derivation per requested index, never one per column of H.
+        """
+        params = PoWParams(n_columns=64, syndrome_bits=64, w_max=4,
+                           matched_bits=16)
+        header = b"bounded-derivation"
+        at_cap = tuple(range(params.w_max))
+        derived = derive_selected_columns(header, params, at_cap, 7)
+        self.assertEqual(len(derived), params.w_max)
+
+        with patch("pqmine.verifier.hashlib.shake_256",
+                   wraps=hashlib.shake_256) as shake:
+            derive_selected_columns(header, params, at_cap, 7)
+            self.assertEqual(shake.call_count, len(at_cap))
+            shake.reset_mock()
+            derive_selected_columns(header, params, (1,), 7)
+            self.assertEqual(shake.call_count, 1)
+
+        over = tuple(range(params.w_max + 1))
+        with self.assertRaises(ShareError) as caught:
+            derive_selected_columns(header, params, over, 7)
+        self.assertIn("bounded support envelope", str(caught.exception))
+        with patch("pqmine.verifier.hashlib.shake_256",
+                   wraps=hashlib.shake_256) as shake:
+            with self.assertRaises(ShareError):
+                derive_selected_columns(header, params, over, 7)
+            shake.assert_not_called()
+
+        once = derive_selected_columns(header, params, (1,), 7)[0]
+        self.assertEqual(derive_selected_columns(header, params, (1, 1), 7),
+                         (once, once))
+
+        prefix = (len(header).to_bytes(4, "big") + header
+                  + (7).to_bytes(8, "big"))
+        words = (params.syndrome_bits + 63) // 64
+        unguarded = tuple(
+            int.from_bytes(hashlib.shake_256(
+                b"CHITIN-POW-H-V2" + prefix + j.to_bytes(4, "big")
+            ).digest(8 * words), "big") for j in over)
+        self.assertEqual(len(unguarded), params.w_max + 1)
+        self.assertNotEqual(unguarded[:-1], list(derived))
+        self.assertEqual(derived, unguarded[:params.w_max])
+
+
 if __name__ == "__main__":
     unittest.main()
