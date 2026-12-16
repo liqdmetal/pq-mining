@@ -25,6 +25,17 @@ cd <repo>
 python -m pytest tests/test_restriction_trace.py -q
 ```
 
+The block below is what this call prints, and
+`tests/test_the_restriction_audit_block_is_the_audit_it_prints.py` reads every
+figure in it against that call's output:
+
+```text
+full_audit(b"v2-audit",
+           SDPParameters(n=512, k=256, weight=32),
+           LatencyParameters(arena_bits=12, steps=400),
+           target_weight=32, w_max=32)
+```
+
 Current toy run (nonce-derived columns):
 
 ```text
