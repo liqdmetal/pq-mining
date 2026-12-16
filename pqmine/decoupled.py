@@ -9,7 +9,7 @@ Two measured requirements pointed opposite directions:
     K=100) and the CPU only pulls ahead per-unit at K >= 400;
   * SDP hardness wants SMALL weight (w ~ 16-48 for n=512): the calibrator
     showed the composed design's w = K = 460 is a DENSE error (complement
-    of weight 52), giving E[solutions] = 2^-17 at rate 1/2 -- unsolvable.
+    of weight 52), giving E[solutions] = 2^-17.45 at rate 1/2 -- unsolvable.
 
 The earlier design tied them together: every walk step accumulated one
 column, so w == K. That coupling is what made it incoherent.

@@ -69,7 +69,7 @@ This is the finding that reshaped the design. The earlier composed miner
 walked `K = 400–460` steps and accumulated a column per step, giving
 weight `w ≈ K`. **That is a DENSE error**: `C(512,460) = C(512,52)` by
 symmetry, so weight-460 is the complement of weight-52, and at rate ½ the
-expected number of solutions is `2^{238.6 − 256} = 2^{−17}` — essentially
+expected number of solutions is `2^{238.55 − 256} = 2^{−17.45}` — essentially
 every header **unsolvable**. SDP hardness lives at *small* `w` below the
 GV bound. `w_max = 32` is inside the satisfiable, hard regime (§5).
 
