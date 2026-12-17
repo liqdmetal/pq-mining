@@ -152,4 +152,4 @@ In `C:\REPOS\pq-mining` on a new local branch `research/chitin-mq` (commit local
   every solution. Pinned by `test_adjacent_nonces_share_no_instance_structure` in the same file.
 - Is n ≈ 40 (≈2^40 bit-op unit) the right granularity for a 10 blocks/s GHOSTDAG? Report time per
   solve on the 5080 and on CPU.
-- GPU advantage for FES is expected to be large; quantify it against Chitin's measured 4.5–16×.
+- GPU advantage for FES is expected to be large; quantify it against Chitin's projected 7.9–16.3× chip ratio (docs/POW_SPEC.md §6 — synthetic per-unit extrapolation, not a whole-chip measurement).
