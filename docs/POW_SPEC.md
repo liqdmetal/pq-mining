@@ -122,7 +122,12 @@ meet-in-the-middle calculation in `pqmine/bounded_work.py`:
 - memory for the larger list: **2^82.4461 entries** before implementation
   compression and representation costs;
 - walk-restricted nonce scan: **173.434 conditional bits** in a 256-nonce
-  sample, with 148/256 supports under `w_max`; this is weaker than the generic
+  sample, with 148/256 supports under `w_max` (measured at
+  `LatencyParameters(arena_bits=8, steps=400, write_density=1, cell_bytes=8)`,
+  header `recommended-attack-audit`, `matched_bits=164`; the reproduction
+  command and the full output are in `docs/RESTRICTED_WORK_ATTACK.md`, and the
+  sample moves with the profile -- the audit profile's roomier arena gives a
+  different fraction); this is weaker than the generic
   route and assumes a uniform matched-prefix target.
 
 The generic MITM number remains an **attack upper bound on security**, not a
